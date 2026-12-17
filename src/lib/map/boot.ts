@@ -13,13 +13,20 @@ import {
   type RemotePartnerPose,
 } from './engine';
 import { mountSdvFarmMap } from './sdv/engine';
-import { importSdvFolderToIndexedDb, tryLoadSdvAssets } from './sdv/loader';
+import {
+  clearSdvIndexedDb,
+  importSdvFolderToIndexedDb,
+  importSdvZipToIndexedDb,
+  tryLoadSdvAssets,
+} from './sdv/loader';
 import type { LandmarkId } from './world';
 
 export type EngineMode = 'loading' | 'sdv-local' | 'sdv-imported' | 'lpc';
 
 export interface SmartMapController extends FarmMapController {
   importFolder: (files: FileList) => Promise<number>;
+  importZip: (file: File) => Promise<number>;
+  clearImportedAssets: () => Promise<void>;
 }
 
 export function mountSmartFarmMap(
@@ -80,6 +87,15 @@ export function mountSmartFarmMap(
       const count = await importSdvFolderToIndexedDb(files);
       await boot();
       return count;
+    },
+    async importZip(file: File) {
+      const count = await importSdvZipToIndexedDb(file);
+      await boot();
+      return count;
+    },
+    async clearImportedAssets() {
+      await clearSdvIndexedDb();
+      await boot();
     },
     destroy() {
       destroyed = true;

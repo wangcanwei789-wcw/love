@@ -1,5 +1,6 @@
 # Local user-unpacked Stardew Valley assets (NEVER commit copyrighted game assets!)
 public/sdv-content/
+sdv-content*.zip
 
 # Build output
 dist/

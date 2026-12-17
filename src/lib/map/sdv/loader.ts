@@ -4,6 +4,7 @@
  *  2. 其次自动探测本地未入库目录 `/sdv-content/Farm.json`（已被 .gitignore 排除，本地开发预览零配置自动启用）
  *  3. 若两者均不存在，返回 null，页面自动回退到开源 LPC 农场引擎（保证公开 GitHub 仓库 0 版权文件泄漏）
  */
+import { unzipSync } from 'fflate';
 import { withBase } from '@/config/site';
 
 export const SDV_TILE = 16;
@@ -174,35 +175,55 @@ async function idbGetAll(): Promise<Map<string, Blob>> {
   return map;
 }
 
-/** 规范化导入文件夹相对路径，兼容用户直接选 sdv-content 目录或上级目录 */
-function normalizeRelPath(raw: string): string {
-  const clean = raw.replace(/\\/g, '/').replace(/^\/+/, '');
-  const idx = clean.toLowerCase().indexOf('sdv-content/');
-  if (idx >= 0) return clean.slice(idx + 'sdv-content/'.length);
-  const parts = clean.split('/');
-  if (parts.length >= 2) {
-    // 去掉顶层文件夹名，保留如 buildings/houses.png 或 Farm.json
-    return parts.slice(1).join('/');
-  }
-  return clean;
-}
-
-/** 从浏览器 <input type="file" webkitdirectory> 导入解包好的正版素材文件夹并存入 IndexedDB */
-export async function importSdvFolderToIndexedDb(files: FileList): Promise<number> {
+function buildWantedLookup(): Map<string, string> {
   const wanted = new Set<string>(['Farm.json', ...Object.values(SDV_IMAGE_PATHS)]);
   const wantedLower = new Map<string, string>();
   for (const w of wanted) wantedLower.set(w.toLowerCase(), w);
+  return wantedLower;
+}
 
-  const matched: [string, Blob][] = [];
-  for (let i = 0; i < files.length; i += 1) {
-    const f = files[i]!;
-    const rel = normalizeRelPath(f.webkitRelativePath || f.name);
-    const hit = wantedLower.get(rel.toLowerCase());
-    if (hit) matched.push([hit, f]);
+/** 规范化并匹配导入路径：兼容根路径打包、sdv-content/ 前缀或任意外层文件夹名，并过滤 macOS 隐藏垃圾文件 */
+function matchWantedPath(raw: string, wantedLower: Map<string, string>): string | null {
+  const clean = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!clean || clean.endsWith('/')) return null;
+
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.some((p) => p === '__MACOSX' || p.startsWith('._'))) return null;
+
+  const direct = wantedLower.get(clean.toLowerCase());
+  if (direct) return direct;
+
+  const sdvIdx = clean.toLowerCase().indexOf('sdv-content/');
+  if (sdvIdx >= 0) {
+    const after = clean.slice(sdvIdx + 'sdv-content/'.length);
+    const hit = wantedLower.get(after.toLowerCase());
+    if (hit) return hit;
   }
 
-  if (!matched.some(([k]) => k === 'Farm.json')) {
-    throw new Error('未在所选目录中找到 Farm.json，请选择解包后的 sdv-content 文件夹');
+  for (let i = 1; i < parts.length; i += 1) {
+    const candidate = parts.slice(i).join('/');
+    const hit = wantedLower.get(candidate.toLowerCase());
+    if (hit) return hit;
+  }
+
+  return null;
+}
+
+async function saveMatchedToIndexedDb(matched: Map<string, Blob>): Promise<number> {
+  if (!matched.has('Farm.json')) {
+    throw new Error('未找到 Farm.json，请确认压缩包或文件夹中包含完整的 sdv-content 内容');
+  }
+
+  const missing: string[] = [];
+  for (const [k, rel] of Object.entries(SDV_IMAGE_PATHS) as [SdvImageKey, string][]) {
+    if (matched.has(rel)) continue;
+    if (k === 'farmerMale' && matched.has(SDV_IMAGE_PATHS.farmerGirl)) continue;
+    missing.push(rel);
+  }
+  if (missing.length > 0) {
+    const sample = missing.slice(0, 3).join('、');
+    const suffix = missing.length > 3 ? ` 等 ${missing.length} 个文件` : '';
+    throw new Error(`素材包不完整，缺少 ${sample}${suffix}`);
   }
 
   const db = await openDb();
@@ -210,13 +231,51 @@ export async function importSdvFolderToIndexedDb(files: FileList): Promise<numbe
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     store.clear();
-    for (const [k, blob] of matched) store.put(blob, k);
+    for (const [k, blob] of matched.entries()) store.put(blob, k);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
   db.close();
   cachedAssetsPromise = null;
-  return matched.length;
+  return matched.size;
+}
+
+/** 从浏览器 <input type="file" webkitdirectory> 导入解包好的正版素材文件夹并存入 IndexedDB */
+export async function importSdvFolderToIndexedDb(files: FileList): Promise<number> {
+  const wantedLower = buildWantedLookup();
+  const matched = new Map<string, Blob>();
+
+  for (let i = 0; i < files.length; i += 1) {
+    const f = files[i]!;
+    const hit = matchWantedPath(f.webkitRelativePath || f.name, wantedLower);
+    if (hit) matched.set(hit, f);
+  }
+
+  return saveMatchedToIndexedDb(matched);
+}
+
+/** 从本地 .zip 压缩包解压正版素材并存入 IndexedDB（电脑与手机浏览器通用，全程本地解压不上传服务器） */
+export async function importSdvZipToIndexedDb(file: File): Promise<number> {
+  const wantedLower = buildWantedLookup();
+  let entries: Record<string, Uint8Array>;
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    entries = unzipSync(buf, {
+      filter: (entry) => matchWantedPath(entry.name, wantedLower) !== null,
+    });
+  } catch {
+    throw new Error('无法解析该压缩包，请确认选择的是标准 .zip 文件（不支持 .rar / .7z）');
+  }
+
+  const matched = new Map<string, Blob>();
+  for (const [entryName, data] of Object.entries(entries)) {
+    const hit = matchWantedPath(entryName, wantedLower);
+    if (!hit) continue;
+    const type = hit.endsWith('.json') ? 'application/json' : 'image/png';
+    matched.set(hit, new Blob([new Uint8Array(data)], { type }));
+  }
+
+  return saveMatchedToIndexedDb(matched);
 }
 
 export async function clearSdvIndexedDb(): Promise<void> {

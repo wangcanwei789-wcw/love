@@ -55,11 +55,17 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
           class="sv-btn hud-mini-btn"
           type="button"
           data-import-sdv
-          title="导入你自己本地解包的正版星露谷 sdv-content 文件夹（仅存于本机浏览器，不上传服务器）"
+          title="从本机导入 .zip 素材包或 sdv-content 文件夹（仅存于本机浏览器，不上传服务器）"
         >
           <span data-sdv-status>导入正版素材</span>
         </button>
         <input type="file" data-sdv-input multiple hidden />
+        <input
+          type="file"
+          data-sdv-zip-input
+          accept=".zip,application/zip,application/x-zip-compressed"
+          hidden
+        />
         <a
           class="sv-btn hud-mini-btn"
           href={withBase('/tilesets/lpc/CREDITS.txt')}
@@ -136,7 +142,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   import { getAuthState, mountAuthButton, refreshAuth, subscribeAuth } from '@/lib/auth';
   import { breakdown } from '@/lib/love-time';
   import { isSoundMuted, playClick, setSoundMuted } from '@/lib/map/audio';
-  import { mountSmartFarmMap } from '@/lib/map/boot';
+  import { mountSmartFarmMap, type EngineMode } from '@/lib/map/boot';
   import type { Direction } from '@/lib/map/engine';
   import {
     loadAllFarmData,
@@ -146,6 +152,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   } from '@/lib/map/panels';
   import { connectFarmRealtime, type PartnerPresenceInfo, type RealtimeSyncController } from '@/lib/map/realtime';
   import type { Landmark, LandmarkId } from '@/lib/map/world';
+  import { esc, icon, openModal } from '@/lib/ui';
   import type { CharacterProfile, CharacterSlot } from '@/types/love';
 
   const { startDate } = SITE_CONFIG;
@@ -209,7 +216,10 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   const sdvBtn = document.querySelector<HTMLButtonElement>('[data-import-sdv]');
   const sdvStatus = document.querySelector<HTMLElement>('[data-sdv-status]');
   const sdvInput = document.querySelector<HTMLInputElement>('[data-sdv-input]');
+  const sdvZipInput = document.querySelector<HTMLInputElement>('[data-sdv-zip-input]');
   sdvInput?.setAttribute('webkitdirectory', '');
+  let currentEngineMode: EngineMode = 'loading';
+  let activeSdvModalRender: ((err?: string, info?: string, busy?: boolean) => void) | null = null;
 
   const zoomLabel = document.querySelector<HTMLElement>('[data-zoom-label]');
   const coupleP1El = document.querySelector<HTMLElement>('[data-couple-p1]');
@@ -279,11 +289,14 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
 
   const engine = mountSmartFarmMap(canvas, {
     onModeChange(mode) {
-      if (!sdvStatus) return;
-      if (mode === 'sdv-local') sdvStatus.textContent = '原版画质 ✓';
-      else if (mode === 'sdv-imported') sdvStatus.textContent = '已导入原版 ✓';
-      else if (mode === 'lpc') sdvStatus.textContent = '导入正版素材';
-      else sdvStatus.textContent = '加载素材…';
+      currentEngineMode = mode;
+      if (sdvStatus) {
+        if (mode === 'sdv-local') sdvStatus.textContent = '原版画质 ✓';
+        else if (mode === 'sdv-imported') sdvStatus.textContent = '已导入原版 ✓';
+        else if (mode === 'lpc') sdvStatus.textContent = '导入正版素材';
+        else sdvStatus.textContent = '加载素材…';
+      }
+      if (mode !== 'loading') activeSdvModalRender?.();
     },
     onZoomChange(label) {
       if (zoomLabel) zoomLabel.textContent = `视野：${label}`;
@@ -360,19 +373,119 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     realtime?.disconnect();
   });
 
+  function openSdvImportModal() {
+    const dialog = openModal('', { wide: false });
+    const modeLabelMap: Record<EngineMode, string> = {
+      loading: '正在检测本地素材…',
+      'sdv-local': '原版星露谷 1.6（本地目录）',
+      'sdv-imported': '原版星露谷 1.6（浏览器本地缓存）',
+      lpc: '开源 LPC 像素农场（默认回退）',
+    };
+
+    const render = (errorMsg = '', infoMsg = '', busy = false) => {
+      const host = dialog.querySelector<HTMLElement>('.sv-modal__body');
+      if (!host) return;
+      host.innerHTML = `<div class="mp-head">
+          <div class="mp-head__title">${icon('star', 2)}<h2>导入本地原版星露谷素材</h2></div>
+        </div>
+        <div class="sv-auth-box">
+          <div class="sv-auth-card">
+            <div class="sv-auth-card__row">
+              <span>当前画质模式</span>
+              <strong>${esc(modeLabelMap[currentEngineMode])}</strong>
+            </div>
+            <div class="sv-auth-card__row">
+              <span>存储方式</span>
+              <span>仅存当前设备浏览器（IndexedDB）</span>
+            </div>
+          </div>
+          <p class="sv-auth-hint">
+            将你本地解包的 <code>sdv-content</code> 文件夹打包成 <code>.zip</code> 即可在<b>手机和电脑</b>通用导入；电脑端也可以直接选文件夹。全程纯本地解压，绝不上传任何服务器，导入一次后下次打开自动生效。
+          </p>
+          ${infoMsg ? `<div class="mp-toast">${esc(infoMsg)}</div>` : ''}
+          ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+          <div class="sv-auth-actions">
+            <button class="sv-btn sv-btn--primary" type="button" data-pick-zip ${busy ? 'disabled' : ''}>
+              ${busy ? '正在导入…' : '选择 .zip 素材包（手机/电脑推荐）'}
+            </button>
+            <button class="sv-btn" type="button" data-pick-folder ${busy ? 'disabled' : ''}>
+              选择 sdv-content 文件夹（电脑端）
+            </button>
+            ${
+              currentEngineMode === 'sdv-imported'
+                ? `<button class="sv-btn" type="button" data-clear-sdv ${busy ? 'disabled' : ''}>清除本地缓存</button>`
+                : ''
+            }
+          </div>
+        </div>`;
+
+      host.querySelector<HTMLButtonElement>('[data-pick-zip]')?.addEventListener('click', () => {
+        playClick();
+        sdvZipInput?.click();
+      });
+      host.querySelector<HTMLButtonElement>('[data-pick-folder]')?.addEventListener('click', () => {
+        playClick();
+        sdvInput?.click();
+      });
+      host.querySelector<HTMLButtonElement>('[data-clear-sdv]')?.addEventListener('click', async () => {
+        playClick();
+        render('', '正在清除浏览器缓存…', true);
+        try {
+          await engine.clearImportedAssets();
+          render('', '已清除本地缓存并切回默认开源素材', false);
+        } catch (err) {
+          render(err instanceof Error ? err.message : '清除缓存失败', '', false);
+        }
+      });
+    };
+
+    activeSdvModalRender = render;
+    dialog.addEventListener(
+      'close',
+      () => {
+        if (activeSdvModalRender === render) activeSdvModalRender = null;
+      },
+      { once: true }
+    );
+    render();
+  }
+
   sdvBtn?.addEventListener('click', () => {
     playClick();
-    sdvInput?.click();
+    openSdvImportModal();
   });
+
+  sdvZipInput?.addEventListener('change', async () => {
+    const file = sdvZipInput.files?.[0];
+    if (!file) return;
+    if (sdvStatus) sdvStatus.textContent = '解压中…';
+    activeSdvModalRender?.('', `正在本地解压 ${file.name}…`, true);
+    try {
+      const count = await engine.importZip(file);
+      activeSdvModalRender?.('', `导入成功！已本地缓存 ${count} 个原版素材，正在以原版画质运行`, false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '导入 .zip 素材包失败';
+      if (sdvStatus) sdvStatus.textContent = currentEngineMode === 'sdv-imported' ? '已导入原版 ✓' : '导入正版素材';
+      if (activeSdvModalRender) activeSdvModalRender(msg, '', false);
+      else alert(msg);
+    } finally {
+      sdvZipInput.value = '';
+    }
+  });
+
   sdvInput?.addEventListener('change', async () => {
     const files = sdvInput.files;
     if (!files || !files.length) return;
     if (sdvStatus) sdvStatus.textContent = '导入中…';
+    activeSdvModalRender?.('', '正在读取文件夹并写入本地缓存…', true);
     try {
-      await engine.importFolder(files);
+      const count = await engine.importFolder(files);
+      activeSdvModalRender?.('', `导入成功！已本地缓存 ${count} 个原版素材，正在以原版画质运行`, false);
     } catch (err) {
-      if (sdvStatus) sdvStatus.textContent = '导入失败，请重选';
-      alert(err instanceof Error ? err.message : '导入正版素材失败');
+      const msg = err instanceof Error ? err.message : '导入正版素材失败';
+      if (sdvStatus) sdvStatus.textContent = currentEngineMode === 'sdv-imported' ? '已导入原版 ✓' : '导入正版素材';
+      if (activeSdvModalRender) activeSdvModalRender(msg, '', false);
+      else alert(msg);
     } finally {
       sdvInput.value = '';
     }
