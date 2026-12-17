@@ -12,6 +12,7 @@ import { isDemoMode } from '@/lib/data';
 import { formatDate, formatValleyDate } from '@/lib/love-time';
 import {
   deletePhotoFile,
+  getMediaStorageLabel,
   MAX_PHOTO_FILE_SIZE_BYTES,
   MAX_PHOTO_FILE_SIZE_MB,
   uploadPhotoFile,
@@ -643,7 +644,7 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
                 />
                 <div class="gal-upload-dropzone__prompt">
                   <strong>点击选择多张照片，或直接拖拽到这里</strong>
-                  <span>支持一次多选或分批继续添加 · 数量无上限 · 单文件最大 ${MAX_PHOTO_FILE_SIZE_MB}MB</span>
+                  <span>支持一次多选或分批继续添加 · 数量无上限 · 单文件最大 ${MAX_PHOTO_FILE_SIZE_MB}MB · 存储：${esc(getMediaStorageLabel())}</span>
                 </div>
               </div>
               <div class="gal-upload-queue" data-gal-upload-queue hidden></div>

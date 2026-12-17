@@ -62,4 +62,14 @@ npm run dev
    - `PUBLIC_DATA_PROVIDER` = `supabase`
    - `PUBLIC_SUPABASE_URL` = 你的 Supabase Project URL
    - `PUBLIC_SUPABASE_PUBLISHABLE_KEY` = 你的 Supabase Publishable Key
+   - `PUBLIC_MEDIA_API_URL` = 你的 Cloudflare R2 图床 Worker 地址（例如 `https://love-media.wangcanwei789.workers.dev`；留空则回退到 Supabase Storage）
 4. 推送到 `main` 分支后自动构建并发布到 `https://<你的用户名>.github.io/<仓库名>/`。
+
+## 图片存储（Cloudflare R2）
+
+项目已内置 Cloudflare R2 图床网关（源码位于 `workers/love-media/`）：
+
+- **免费额度**：10 GB Standard 存储 + 无限免流量费（\$0 Egress）+ 100 万次/月写入 + 1,000 万次/月读取。
+- **权限控制**：复用 Supabase 登录态与 `public.couple_members` 白名单鉴权，仅两人可上传/删除，访客公开只读。
+- **向下兼容**：新上传照片写入 R2（`storage_path` 带 `r2:` 前缀），旧 Supabase Storage 照片仍可正常展示与删除。
+- 部署说明见 [workers/love-media/README.md](workers/love-media/README.md)。

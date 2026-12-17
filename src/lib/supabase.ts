@@ -1,11 +1,25 @@
 import { createClient, type AuthChangeEvent, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { defaultCharacterProfiles, parseAvatarConfig } from '@/lib/character-presets';
+import {
+  deletePhotoFromR2,
+  getMediaStorageLabel,
+  isR2MediaConfigured,
+  isR2StoragePath,
+  MAX_PHOTO_FILE_SIZE_BYTES,
+  MAX_PHOTO_FILE_SIZE_MB,
+  uploadPhotoToR2,
+  type UploadedPhotoResult,
+} from '@/lib/media-storage';
 import type { Database, Json } from '@/types/database';
 import type { CharacterAppearance, CharacterProfile, CharacterSlot, ChatMessage, CoupleMember } from '@/types/love';
 
 export const PHOTO_BUCKET = 'love-photos';
-export const MAX_PHOTO_FILE_SIZE_MB = 50;
-export const MAX_PHOTO_FILE_SIZE_BYTES = MAX_PHOTO_FILE_SIZE_MB * 1024 * 1024;
+export {
+  getMediaStorageLabel,
+  isR2MediaConfigured,
+  MAX_PHOTO_FILE_SIZE_BYTES,
+  MAX_PHOTO_FILE_SIZE_MB,
+};
 
 export type TypedSupabaseClient = SupabaseClient<Database>;
 
@@ -165,14 +179,40 @@ export function onAuthStateChange(
   return client.auth.onAuthStateChange(callback);
 }
 
-// --- Storage helpers (love-photos bucket) ---
+// --- Storage helpers (Cloudflare R2 primary + Supabase Storage legacy fallback) ---
+
+async function getValidAccessToken(): Promise<string> {
+  const client = getSupabaseClient();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+
+  let session = data.session;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (session && session.expires_at && session.expires_at - nowSec < 60) {
+    const refreshed = await client.auth.refreshSession();
+    if (!refreshed.error && refreshed.data.session) {
+      session = refreshed.data.session;
+    }
+  }
+
+  if (!session?.access_token) {
+    throw new Error('尚未登录或登录态已过期，请重新登录后再操作');
+  }
+
+  return session.access_token;
+}
 
 export async function uploadPhotoFile(
   file: File,
   folder = 'uploads'
-): Promise<{ storagePath: string; publicUrl: string }> {
+): Promise<UploadedPhotoResult> {
   if (file.size > MAX_PHOTO_FILE_SIZE_BYTES) {
     throw new Error(`图片「${file.name}」体积超过 ${MAX_PHOTO_FILE_SIZE_MB}MB 限制`);
+  }
+
+  if (isR2MediaConfigured()) {
+    const accessToken = await getValidAccessToken();
+    return uploadPhotoToR2(file, folder, accessToken);
   }
 
   const client = getSupabaseClient();
@@ -195,6 +235,12 @@ export async function uploadPhotoFile(
 }
 
 export async function deletePhotoFile(storagePath: string): Promise<void> {
+  if (isR2StoragePath(storagePath)) {
+    const accessToken = await getValidAccessToken();
+    await deletePhotoFromR2(storagePath, accessToken);
+    return;
+  }
+
   const client = getSupabaseClient();
   const { error } = await client.storage.from(PHOTO_BUCKET).remove([storagePath]);
   if (error) throw error;

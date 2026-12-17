@@ -5,7 +5,11 @@
  */
 import { resolvePhotoAlbumId, resolvePhotoAlbumName } from '@/lib/gallery-view';
 import { formatValleyDate } from '@/lib/love-time';
-import { MAX_PHOTO_FILE_SIZE_BYTES, MAX_PHOTO_FILE_SIZE_MB } from '@/lib/supabase';
+import {
+  getMediaStorageLabel,
+  MAX_PHOTO_FILE_SIZE_BYTES,
+  MAX_PHOTO_FILE_SIZE_MB,
+} from '@/lib/supabase';
 import { esc, icon } from '@/lib/ui';
 import type { PhotoAlbum, PhotoItem } from '@/types/love';
 
@@ -151,7 +155,7 @@ export function mountTimelineCoverPicker(opts: CoverPickerOptions): CoverPickerH
       bodyHtml = `<div class="cp-upload">
         ${uploadErr ? `<div class="sv-auth-err">${esc(uploadErr)}</div>` : ''}
         <input type="file" accept="image/*" data-cp-file />
-        <p class="cp-upload__hint">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤${MAX_PHOTO_FILE_SIZE_MB}MB。</p>
+        <p class="cp-upload__hint">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤${MAX_PHOTO_FILE_SIZE_MB}MB（${esc(getMediaStorageLabel())}）。</p>
       </div>`;
     }
 

@@ -32,6 +32,8 @@ jobs:
           PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL || 'https://saqvuapujqryafyjitpb.supabase.co' }}
           PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_4zB_JXLfkLEFNS3EOT9BFA_H6S7bpFD' }}
           PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
+          # Cloudflare R2 图床网关（10 GB 免费存储 + 无限免流量费）
+          PUBLIC_MEDIA_API_URL: ${{ vars.PUBLIC_MEDIA_API_URL || 'https://love-media.wangcanwei789.workers.dev' }}
           PUBLIC_GITHUB_OWNER: ${{ vars.PUBLIC_GITHUB_OWNER || github.repository_owner }}
           PUBLIC_GITHUB_REPO: ${{ vars.PUBLIC_GITHUB_REPO || github.event.repository.name }}
 
