@@ -1745,9 +1745,11 @@ function openAnniversariesPanel(data: FarmDataCache, hooks: PanelHooks) {
             .map(
               (m) => `<li>
                 ${icon(iconFor(m.title, m.kind), 1)}
-                <div><strong>${esc(m.title)}</strong><span>${esc(formatValleyDate(m.date))}</span></div>
-                <em>${m.daysLeft === 0 ? '今天！' : `${m.daysLeft}天`}</em>
-                ${st.canEdit && m.kind === 'custom' && m.id ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-anniv-del="${esc(m.id)}">删</button>` : ''}
+                <div class="mp-upcoming__info"><strong>${esc(m.title)}</strong><span>${esc(formatValleyDate(m.date))}</span></div>
+                <div class="mp-upcoming__right">
+                  <em>${m.daysLeft === 0 ? '今天！' : `${m.daysLeft}天`}</em>
+                  ${st.canEdit && m.kind === 'custom' && m.id ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-anniv-del="${esc(m.id)}">删</button>` : ''}
+                </div>
               </li>`
             )
             .join('')}</ul>
@@ -1922,8 +1924,10 @@ function openWishlistPanel(data: FarmDataCache, hooks: PanelHooks) {
                     <strong>${esc(w.title)}</strong>
                     ${w.note ? `<p>${esc(w.note)}</p>` : ''}
                   </div>
-                  <span class="sv-chip ${w.completed ? '' : 'sv-chip--wood'}">${w.completed ? '已达成' : '进行中'}</span>
-                  ${st.canEdit ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-wdel="${esc(w.id)}">删</button>` : ''}
+                  <div class="mp-wish__actions">
+                    <span class="sv-chip ${w.completed ? '' : 'sv-chip--wood'}">${w.completed ? '已达成' : '进行中'}</span>
+                    ${st.canEdit ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-wdel="${esc(w.id)}">删</button>` : ''}
+                  </div>
                 </div>`
               )
               .join('')

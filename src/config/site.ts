@@ -24,11 +24,11 @@ export function withBase(path: string): string {
 
 export type NavKey = 'home' | 'timeline' | 'diary' | 'gallery' | 'anniversaries' | 'wishlist';
 
-export const NAV_ITEMS: { key: NavKey; label: string; href: string; icon: string }[] = [
-  { key: 'home', label: '农舍', href: '/', icon: 'house' },
-  { key: 'timeline', label: '时间线', href: '/timeline', icon: 'sign' },
-  { key: 'diary', label: '日记信箱', href: '/diary', icon: 'letter' },
-  { key: 'gallery', label: '相册', href: '/gallery', icon: 'frame' },
-  { key: 'anniversaries', label: '纪念日', href: '/anniversaries', icon: 'calendar' },
-  { key: 'wishlist', label: '愿望清单', href: '/wishlist', icon: 'scroll' },
+export const NAV_ITEMS: { key: NavKey; label: string; shortLabel: string; href: string; icon: string }[] = [
+  { key: 'home', label: '农舍', shortLabel: '农舍', href: '/', icon: 'house' },
+  { key: 'timeline', label: '时间线', shortLabel: '时间线', href: '/timeline', icon: 'sign' },
+  { key: 'diary', label: '日记信箱', shortLabel: '日记', href: '/diary', icon: 'letter' },
+  { key: 'gallery', label: '相册', shortLabel: '相册', href: '/gallery', icon: 'frame' },
+  { key: 'anniversaries', label: '纪念日', shortLabel: '纪念日', href: '/anniversaries', icon: 'calendar' },
+  { key: 'wishlist', label: '愿望清单', shortLabel: '愿望', href: '/wishlist', icon: 'scroll' },
 ];

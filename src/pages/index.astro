@@ -8,14 +8,14 @@ import type { LandmarkId } from '@/lib/map/world';
 
 const { couple, farmName } = SITE_CONFIG;
 
-const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: string; icon: IconName }[] = [
-  { key: '1', id: 'home', label: '温馨农舍 · 恋爱天数', icon: 'house' },
-  { key: '2', id: 'timeline', label: '爷爷的神龛 · 时间线', icon: 'sign' },
-  { key: '3', id: 'diary', label: '书香花园 · 日记信箱', icon: 'letter' },
-  { key: '4', id: 'gallery', label: '玻璃温室 · 相册照片墙', icon: 'frame' },
-  { key: '5', id: 'anniversaries', label: '红顶大木屋 · 纪念日日历', icon: 'calendar' },
-  { key: '6', id: 'wishlist', label: '祝尼魔小屋 · 愿望清单', icon: 'scroll' },
-  { key: '7', action: 'hearts', label: '释放小心心 ♥', icon: 'heart' },
+const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: string; shortLabel: string; icon: IconName }[] = [
+  { key: '1', id: 'home', label: '温馨农舍 · 恋爱天数', shortLabel: '农舍', icon: 'house' },
+  { key: '2', id: 'timeline', label: '爷爷的神龛 · 时间线', shortLabel: '时间', icon: 'sign' },
+  { key: '3', id: 'diary', label: '书香花园 · 日记信箱', shortLabel: '日记', icon: 'letter' },
+  { key: '4', id: 'gallery', label: '玻璃温室 · 相册照片墙', shortLabel: '相册', icon: 'frame' },
+  { key: '5', id: 'anniversaries', label: '红顶大木屋 · 纪念日日历', shortLabel: '日历', icon: 'calendar' },
+  { key: '6', id: 'wishlist', label: '祝尼魔小屋 · 愿望清单', shortLabel: '愿望', icon: 'scroll' },
+  { key: '7', action: 'hearts', label: '释放小心心 ♥', shortLabel: '比心', icon: 'heart' },
 ];
 ---
 
@@ -36,29 +36,53 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
         </div>
       </div>
 
-      <div class="hud-tl__tools">
-        <button class="sv-btn hud-mini-btn hud-auth-btn" type="button" data-auth-btn title="登录你或 TA 的账号以操控专属角色并记录内容">
-          <Icon name="heart-empty" scale={1} />
-          <span>恋人登录</span>
-        </button>
-        <button class="sv-btn hud-mini-btn" type="button" data-cycle-time title="切换白天 / 黄昏 / 夜晚">
-          <Icon name="sun" scale={1} />
-          <span data-time-label>白天</span>
-        </button>
-        <button class="sv-btn hud-mini-btn" type="button" data-cycle-zoom title="切换视野（也可滚动鼠标滚轮）">
-          <span data-zoom-label>视野：近景</span>
-        </button>
-        <button class="sv-btn hud-mini-btn" type="button" data-toggle-sound aria-pressed="true" title="开关像素音效">
-          <span data-sound-label>音效：开</span>
-        </button>
-        <button
-          class="sv-btn hud-mini-btn"
-          type="button"
-          data-import-sdv
-          title="从本机导入 .zip 素材包或 sdv-content 文件夹（仅存于本机浏览器，不上传服务器）"
-        >
-          <span data-sdv-status>导入正版素材</span>
-        </button>
+      <div class="hud-tl__tools" data-hud-tools>
+        <div class="hud-tl__primary">
+          <button class="sv-btn hud-mini-btn hud-auth-btn" type="button" data-auth-btn title="登录你或 TA 的账号以操控专属角色并记录内容">
+            <Icon name="heart-empty" scale={1} />
+            <span>恋人登录</span>
+          </button>
+          <button
+            class="sv-btn hud-mini-btn hud-tools-toggle"
+            type="button"
+            data-toggle-tools
+            aria-expanded="false"
+            aria-controls="hud-tools-drawer"
+          >
+            <span data-tools-toggle-label>菜单 ▾</span>
+          </button>
+        </div>
+
+        <div class="hud-tl__drawer" id="hud-tools-drawer" data-tools-drawer>
+          <button class="sv-btn hud-mini-btn" type="button" data-cycle-time title="切换白天 / 黄昏 / 夜晚">
+            <Icon name="sun" scale={1} />
+            <span data-time-label>白天</span>
+          </button>
+          <button class="sv-btn hud-mini-btn" type="button" data-cycle-zoom title="切换视野（也可滚动鼠标滚轮）">
+            <span data-zoom-label>视野：近景</span>
+          </button>
+          <button class="sv-btn hud-mini-btn" type="button" data-toggle-sound aria-pressed="true" title="开关像素音效">
+            <span data-sound-label>音效：开</span>
+          </button>
+          <button
+            class="sv-btn hud-mini-btn"
+            type="button"
+            data-import-sdv
+            title="从本机导入 .zip 素材包或 sdv-content 文件夹（仅存于本机浏览器，不上传服务器）"
+          >
+            <span data-sdv-status>导入正版素材</span>
+          </button>
+          <a
+            class="sv-btn hud-mini-btn"
+            href={withBase('/tilesets/lpc/CREDITS.txt')}
+            target="_blank"
+            rel="noopener"
+            title="查看开源 LPC 回退素材作者鸣谢与协议"
+          >
+            <span>素材鸣谢</span>
+          </a>
+        </div>
+
         <input type="file" data-sdv-input multiple hidden />
         <input
           type="file"
@@ -66,15 +90,6 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
           accept=".zip,application/zip,application/x-zip-compressed"
           hidden
         />
-        <a
-          class="sv-btn hud-mini-btn"
-          href={withBase('/tilesets/lpc/CREDITS.txt')}
-          target="_blank"
-          rel="noopener"
-          title="查看开源 LPC 回退素材作者鸣谢与协议"
-        >
-          <span>素材鸣谢</span>
-        </a>
       </div>
 
       <div class="hud-tl__notice" data-source-notice></div>
@@ -125,6 +140,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
             >
               <span class="hotbar__num">{slot.key}</span>
               <Icon name={slot.icon} scale={3} />
+              <span class="hotbar__label">{slot.shortLabel}</span>
               <span class="hotbar__tip">{slot.label}</span>
             </button>
           ))
@@ -196,6 +212,29 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     syncTimeLabel();
   });
 
+  /* ---------- 移动端工具抽屉折叠 ---------- */
+  const hudToolsEl = document.querySelector<HTMLElement>('[data-hud-tools]');
+  const toggleToolsBtn = document.querySelector<HTMLButtonElement>('[data-toggle-tools]');
+  const toggleToolsLabel = document.querySelector<HTMLElement>('[data-tools-toggle-label]');
+  function setToolsDrawerOpen(open: boolean) {
+    if (!hudToolsEl || !toggleToolsBtn) return;
+    hudToolsEl.classList.toggle('is-open', open);
+    toggleToolsBtn.setAttribute('aria-expanded', String(open));
+    if (toggleToolsLabel) toggleToolsLabel.textContent = open ? '收起 ▴' : '菜单 ▾';
+  }
+  toggleToolsBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    playClick();
+    setToolsDrawerOpen(!hudToolsEl?.classList.contains('is-open'));
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!hudToolsEl?.classList.contains('is-open')) return;
+    const target = e.target as Node | null;
+    if (target && !hudToolsEl.contains(target)) {
+      setToolsDrawerOpen(false);
+    }
+  });
+
   /* ---------- 音效开关 ---------- */
   const soundBtn = document.querySelector<HTMLButtonElement>('[data-toggle-sound]');
   const soundLabel = document.querySelector<HTMLElement>('[data-sound-label]');
@@ -243,13 +282,19 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   let lastChatAuthKey = '';
 
   function syncNearbyPrompt() {
+    const isTouch = window.matchMedia('(max-width: 780px), (pointer: coarse)').matches;
     if (currentNearbyLandmark) {
-      nearbyText.textContent = `[E] 打开 ${currentNearbyLandmark.name} · ${currentNearbyLandmark.subtitle}`;
+      nearbyText.textContent = isTouch
+        ? `打开 ${currentNearbyLandmark.name}`
+        : `[E] 打开 ${currentNearbyLandmark.name} · ${currentNearbyLandmark.subtitle}`;
       nearbyBtn.hidden = false;
       controlsPill.hidden = true;
     } else if (currentNearbyPartner) {
-      nearbyText.textContent =
-        chatUnreadCount > 0
+      nearbyText.textContent = isTouch
+        ? chatUnreadCount > 0
+          ? `和 ${currentNearbyPartner.displayName} 聊天 (${chatUnreadCount})`
+          : `和 ${currentNearbyPartner.displayName} 聊天`
+        : chatUnreadCount > 0
           ? `[E] 和 ${currentNearbyPartner.displayName} 聊天（${chatUnreadCount} 条新消息）`
           : `[E] 和 ${currentNearbyPartner.displayName} 聊天`;
       nearbyBtn.hidden = false;
@@ -603,6 +648,8 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   .game-shell {
     position: fixed;
     inset: 0;
+    height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     background: #1a3a1e;
   }
@@ -668,6 +715,15 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
+  }
+
+  .hud-tl__primary,
+  .hud-tl__drawer {
+    display: contents;
+  }
+
+  .hud-tools-toggle {
+    display: none;
   }
 
   .hud-mini-btn {
@@ -739,14 +795,21 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   /* 中下角工具栏与交互提示 */
   .hud-bottom {
     position: fixed;
-    left: 50%;
+    left: 0;
+    right: 0;
     bottom: 14px;
     z-index: 40;
-    transform: translateX(-50%);
+    margin-inline: auto;
+    width: fit-content;
     display: grid;
     justify-items: center;
     gap: 8px;
     max-width: calc(100vw - 16px);
+    pointer-events: none;
+  }
+
+  .hud-bottom > * {
+    pointer-events: auto;
   }
 
   .hotbar--ingame {
@@ -848,19 +911,210 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   @media (pointer: coarse), (max-width: 780px) {
     .dpad {
       display: grid;
+      left: max(10px, env(safe-area-inset-left));
+      bottom: calc(var(--hotbar-h) + env(safe-area-inset-bottom) + 18px);
+      grid-template-columns: repeat(3, 40px);
+      grid-template-rows: repeat(3, 40px);
+      gap: 3px;
+      opacity: 0.86;
+    }
+    .dpad__btn {
+      font-size: 14px;
+      border-width: 2px;
     }
     .energy-bar,
     .controls-pill {
       display: none;
     }
     .hud-tl {
-      max-width: calc(100vw - 170px);
+      top: max(10px, env(safe-area-inset-top));
+      left: max(10px, env(safe-area-inset-left));
+      gap: 6px;
+      max-width: calc(100vw - 166px);
+    }
+    .hud-tr {
+      top: max(10px, env(safe-area-inset-top));
+      right: max(10px, env(safe-area-inset-right));
     }
     .farm-plaque {
-      padding: 6px 10px;
+      padding: 5px 8px;
+      gap: 6px;
+      border-width: 3px;
+      box-shadow:
+        0 0 0 2px var(--outline),
+        inset 0 0 0 2px var(--wood-deep),
+        3px 4px 0 2px rgba(35, 16, 4, 0.32);
+    }
+    .farm-plaque > .px-icon {
+      width: 22px;
+      height: 22px;
     }
     .farm-plaque__name {
-      font-size: 16px;
+      font-size: 15px;
+    }
+    .farm-plaque__couple {
+      font-size: 11px;
+      gap: 3px;
+    }
+    .hud-tl__tools {
+      display: grid;
+      gap: 6px;
+      position: relative;
+      width: fit-content;
+    }
+    .hud-tl__primary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .hud-tools-toggle {
+      display: inline-flex;
+    }
+    .hud-mini-btn {
+      padding: 4px 8px;
+      font-size: 12px;
+      gap: 4px;
+    }
+    .hud-tl__drawer {
+      display: none;
+      width: min(236px, calc(100vw - 24px));
+      padding: 8px;
+      background: var(--paper);
+      border: 3px solid var(--wood);
+      border-top-color: var(--wood-hi);
+      border-bottom-color: var(--wood-lo);
+      box-shadow:
+        0 0 0 2px var(--outline),
+        4px 6px 0 2px rgba(35, 16, 4, 0.35);
+    }
+    .hud-tl__tools.is-open .hud-tl__drawer {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .hud-tl__drawer .hud-mini-btn {
+      width: 100%;
+      justify-content: center;
+      padding: 6px 6px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .hud-tl__notice .sv-note {
+      font-size: 11px;
+      padding: 4px 8px;
+      gap: 6px;
+    }
+
+    /* 首页右上角紧凑 HUD（不与左侧木牌重叠） */
+    .hud-tr .hud {
+      min-width: 0;
+      width: 146px;
+      border-width: 3px;
+      box-shadow:
+        0 0 0 2px var(--outline),
+        3px 4px 0 2px rgba(40, 18, 4, 0.28);
+    }
+    .hud-tr .hud__dial {
+      width: 42px;
+      padding: 4px 2px;
+      border-right-width: 3px;
+    }
+    .hud-tr .hud__dial .px-icon {
+      width: 22px;
+      height: 22px;
+    }
+    .hud-tr .hud__dial-hint {
+      font-size: 10px;
+      padding: 1px 3px;
+    }
+    .hud-tr .hud__info {
+      padding: 4px 7px;
+      gap: 2px;
+    }
+    .hud-tr .hud__date {
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .hud-tr .hud__time {
+      font-size: 11px;
+    }
+    .hud-tr .hud__gold {
+      padding: 4px 6px;
+      gap: 4px;
+      border-top-width: 3px;
+      font-size: 12px;
+    }
+    .hud-tr .hud__gold .px-icon {
+      width: 12px;
+      height: 12px;
+    }
+    .hud-tr .digits b {
+      min-width: 13px;
+      height: 18px;
+      font-size: 14px;
+    }
+
+    .hud-bottom {
+      bottom: max(8px, env(safe-area-inset-bottom));
+    }
+    /* 交互提示胶囊置于右下角，与左下角方向键左右分列、绝不重叠 */
+    .nearby-pill {
+      position: fixed;
+      right: max(10px, env(safe-area-inset-right));
+      bottom: calc(var(--hotbar-h) + env(safe-area-inset-bottom) + 22px);
+      z-index: 42;
+      max-width: calc(100vw - 156px);
+      padding: 8px 12px;
+      font-size: 13px;
+      line-height: 1.35;
+      white-space: normal;
+      text-align: center;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .hud-bottom {
+      width: min(440px, calc(100vw - 12px));
+      max-width: calc(100vw - 12px);
+    }
+    .hotbar--ingame {
+      width: 100%;
+    }
+  }
+
+  @media (max-width: 375px) {
+    .hud-tl {
+      max-width: calc(100vw - 152px);
+    }
+    .hud-tr .hud {
+      width: 134px;
+    }
+    .hud-tr .hud__dial {
+      width: 38px;
+    }
+    .hud-tr .hud__date {
+      font-size: 12px;
+    }
+    .dpad {
+      grid-template-columns: repeat(3, 36px);
+      grid-template-rows: repeat(3, 36px);
+    }
+    .nearby-pill {
+      max-width: calc(100vw - 142px);
+      font-size: 12px;
+      padding: 7px 10px;
+    }
+  }
+
+  /* 手机横屏矮屏适配 */
+  @media (max-height: 500px) and (pointer: coarse) {
+    .dpad {
+      grid-template-columns: repeat(3, 34px);
+      grid-template-rows: repeat(3, 34px);
+      bottom: calc(var(--hotbar-h) + env(safe-area-inset-bottom) + 10px);
+    }
+    .farm-plaque__couple {
+      display: none;
     }
   }
 
@@ -1564,6 +1818,17 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     font-size: 13px;
   }
 
+  .mp-upcoming__info {
+    min-width: 0;
+  }
+
+  .mp-upcoming__right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
   .mp-upcoming li strong {
     display: block;
     font-weight: normal;
@@ -1664,6 +1929,10 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     border: 3px solid var(--outline);
   }
 
+  .mp-wish__body {
+    min-width: 0;
+  }
+
   .mp-wish__body strong {
     display: block;
     font-weight: normal;
@@ -1674,5 +1943,204 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     margin: 2px 0 0;
     font-size: 13px;
     color: var(--ink-soft);
+  }
+
+  .mp-wish__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* 地图内弹窗面板移动端排版优化 */
+  @media (max-width: 640px) {
+    .mp-home__couple {
+      flex-wrap: wrap;
+      justify-content: center;
+      font-size: 16px;
+      padding: 4px 10px;
+      gap: 6px;
+    }
+
+    .home-counter__digits {
+      gap: 4px;
+    }
+
+    .home-counter__digits b {
+      width: clamp(34px, 9.5vw, 48px);
+      height: clamp(46px, 12vw, 62px);
+      font-size: clamp(26px, 7.5vw, 42px);
+      border-width: 3px;
+    }
+
+    .mp-home__break {
+      font-size: 15px;
+    }
+
+    .mp-box {
+      padding: 10px 10px;
+    }
+
+    .mp-box__head {
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 14px;
+    }
+
+    .hearts {
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .heart-slot .px-icon {
+      width: 24px;
+      height: 24px;
+    }
+
+    .mp-filters {
+      gap: 6px;
+    }
+
+    .mp-filters .sv-btn {
+      padding: 4px 10px;
+      font-size: 13px;
+    }
+
+    /* 时间线弹窗卡片 */
+    .mp-tl-card {
+      gap: 8px;
+      padding: 10px;
+    }
+
+    .mp-tl-card__icon {
+      width: 32px;
+      height: 32px;
+    }
+
+    .mp-tl-card__icon .px-icon {
+      width: 18px;
+      height: 18px;
+    }
+
+    .mp-tl-card__body {
+      min-width: 0;
+    }
+
+    .mp-tl-card__body h3 {
+      font-size: 17px;
+    }
+
+    /* 信纸弹窗正文行高与信纸横线同步 */
+    .letter-full__title {
+      font-size: 21px;
+    }
+
+    .letter-full__body {
+      font-size: 16px;
+      line-height: 28px;
+    }
+
+    /* 相册弹窗：双列网格 + 灯箱悬浮翻页按钮 */
+    .mp-photo-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .mp-photo {
+      padding: 6px;
+      gap: 5px;
+    }
+
+    .mp-photo strong {
+      font-size: 13px;
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .mp-photo span {
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .mp-lb__stage {
+      position: relative;
+      grid-template-columns: 1fr;
+    }
+
+    .mp-lb__stage [data-prev],
+    .mp-lb__stage [data-next] {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 2;
+      background: rgba(251, 228, 176, 0.88);
+    }
+
+    .mp-lb__stage [data-prev] {
+      left: 6px;
+    }
+
+    .mp-lb__stage [data-next] {
+      right: 6px;
+    }
+
+    .mp-lb__frame img {
+      max-height: 50dvh;
+    }
+
+    .mp-lb__info h3 {
+      font-size: 17px;
+    }
+
+    /* 纪念日弹窗：紧凑月历 */
+    .mp-next {
+      gap: 10px;
+      padding: 10px 12px;
+    }
+
+    .mp-next__info strong {
+      font-size: 18px;
+    }
+
+    .mp-next__days {
+      width: 100%;
+      text-align: right;
+    }
+
+    .mp-cal__head strong {
+      font-size: 14px;
+    }
+
+    .mp-cal__wk,
+    .mp-cal__grid {
+      gap: 2px;
+    }
+
+    .mp-cal-cell {
+      min-height: 38px;
+      padding: 2px;
+      align-items: center;
+      font-size: 11px;
+    }
+
+    /* 愿望清单弹窗：手机端勾选框 + 标题，标签/删除置于第二行右对齐，避免挤压正文 */
+    .mp-wish {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 8px 10px;
+      padding: 10px;
+    }
+
+    .mp-wish__actions {
+      grid-column: 2;
+      justify-self: end;
+    }
+
+    .mp-wish__body strong {
+      font-size: 15px;
+    }
   }
 </style>

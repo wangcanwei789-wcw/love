@@ -446,19 +446,20 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
   let hoveredLandmark: Landmark | null = null;
   let nearbyPartner = false;
 
-  // 相机与视野缩放：默认近景 1.5×（48px/格，细节清晰度与原版星露谷一致）
+  // 相机与视野缩放：桌面默认近景 1.5×，手机窄屏默认中景 1.05× 视野更舒适
   const ZOOM_PRESETS = [
     { label: '近景', mode: 'fixed' as const, scale: 1.5 },
     { label: '中景', mode: 'fixed' as const, scale: 1.05 },
     { label: '全景', mode: 'fit' as const, scale: 0.6 },
   ];
-  let zoomIdx = 0;
+  let zoomIdx = window.innerWidth <= 640 ? 1 : 0;
   let customScale: number | null = null;
+  callbacks.onZoomChange?.(ZOOM_PRESETS[zoomIdx]!.label);
 
   const cam = {
     x: chars.p1.x * TILE_PX,
     y: chars.p1.y * TILE_PX,
-    scale: 1.5,
+    scale: ZOOM_PRESETS[zoomIdx]!.scale,
   };
 
   // 小地图在屏幕上的点击热区
@@ -521,8 +522,9 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const parent = canvas.parentElement;
+    const w = parent?.clientWidth || window.innerWidth;
+    const h = parent?.clientHeight || window.innerHeight;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     canvas.style.width = `${w}px`;
@@ -530,6 +532,7 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
   }
   resize();
   window.addEventListener('resize', resize);
+  window.visualViewport?.addEventListener('resize', resize);
 
   function screenToWorld(clientX: number, clientY: number): { wx: number; wy: number } {
     const rect = canvas.getBoundingClientRect();
@@ -1555,6 +1558,7 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
     destroy() {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);

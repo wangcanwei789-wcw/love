@@ -300,6 +300,10 @@ import Icon from '@/components/Icon.astro';
     background: #dff3b5;
   }
 
+  .wish-body {
+    min-width: 0;
+  }
+
   .wish-body h3 {
     margin: 0 0 4px;
     font-size: 20px;
@@ -311,5 +315,58 @@ import Icon from '@/components/Icon.astro';
     margin: 0 0 8px;
     font-size: 14px;
     color: var(--ink-soft);
+  }
+
+  @media (max-width: 640px) {
+    .bundle__top {
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .bundle__title {
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .bundle__title .px-icon {
+      width: 30px;
+      height: 30px;
+    }
+    .bundle__title h2 {
+      font-size: 19px;
+    }
+    .bundle__title p {
+      font-size: 13px;
+    }
+    .bundle__pct {
+      padding: 4px 10px;
+    }
+    .bundle__pct b {
+      font-size: 21px;
+    }
+    .wish-bar {
+      gap: 8px;
+    }
+    .wish-list {
+      gap: 10px;
+    }
+    .wish-card {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 8px 10px;
+    }
+    .wish-card > .sv-chip {
+      grid-column: 2;
+      justify-self: end;
+    }
+    .wish-check {
+      width: 30px;
+      height: 30px;
+    }
+    .wish-body h3 {
+      font-size: 17px;
+    }
+    .wish-body p {
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
   }
 </style>

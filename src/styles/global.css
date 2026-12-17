@@ -129,7 +129,15 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+a,
+button,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body.is-immersive {
@@ -908,6 +916,10 @@ html[data-daytime='night'] .star-dot {
   display: none;
 }
 
+.hotbar__label {
+  display: none;
+}
+
 .hotbar__tip {
   position: absolute;
   bottom: calc(100% + 16px);
@@ -936,33 +948,6 @@ html[data-daytime='night'] .star-dot {
   }
 }
 
-@media (max-width: 480px) {
-  :root {
-    --hotbar-h: 66px;
-  }
-  .hotbar {
-    bottom: 8px;
-    padding: 4px;
-  }
-  .hotbar__slot {
-    width: 48px;
-    height: 48px;
-  }
-  .hotbar__slot .px-icon {
-    width: 28px;
-    height: auto;
-  }
-  .hud {
-    min-width: 0;
-  }
-  .hud__dial {
-    width: 48px;
-  }
-  .brand {
-    font-size: 18px;
-  }
-}
-
 /* --------------------------------------------------------------------------
    弹窗
    -------------------------------------------------------------------------- */
@@ -970,6 +955,7 @@ html[data-daytime='night'] .star-dot {
 .sv-modal {
   width: min(640px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   padding: 0;
   overflow: visible;
   color: var(--ink);
@@ -1008,6 +994,7 @@ html[data-daytime='night'] .star-dot {
 
 .sv-modal__body {
   max-height: calc(100vh - 64px);
+  max-height: calc(100dvh - 64px);
   overflow: auto;
   padding: 24px 28px;
   background: var(--paper);
@@ -1608,12 +1595,377 @@ html[data-daytime='dusk'] .footer {
   color: var(--ink-soft);
 }
 
-@media (max-width: 520px) {
-  .sv-chat__list {
-    height: min(300px, 42vh);
+/* --------------------------------------------------------------------------
+   移动端全局响应式排版（置于末尾确保正确覆盖基础规则）
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  :root {
+    --hotbar-h: 66px;
   }
+
+  .ground {
+    height: 54px;
+  }
+
+  .page {
+    width: min(1080px, 100% - 20px);
+    padding: max(12px, env(safe-area-inset-top)) 0 calc(var(--hotbar-h) + env(safe-area-inset-bottom) + 34px);
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .topbar__left {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand {
+    padding: 4px 6px 4px 2px;
+    font-size: 20px;
+    gap: 8px;
+  }
+
+  .brand .px-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* 子页面手机端 HUD：单行紧凑三段式 */
+  .topbar .hud {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: stretch;
+    box-shadow:
+      0 0 0 3px var(--outline),
+      4px 5px 0 2px rgba(40, 18, 4, 0.25);
+  }
+
+  .topbar .hud__dial {
+    width: 54px;
+    padding: 4px 3px;
+  }
+
+  .topbar .hud__dial .px-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .topbar .hud__info {
+    padding: 5px 10px;
+    text-align: left;
+    gap: 2px;
+  }
+
+  .topbar .hud__date {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .topbar .hud__time {
+    font-size: 12px;
+  }
+
+  .topbar .hud__gold {
+    grid-column: auto;
+    border-top: 0;
+    border-left: 4px solid var(--wood);
+    padding: 6px 10px;
+    gap: 5px;
+    font-size: 13px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .topbar .digits b {
+    min-width: 14px;
+    height: 20px;
+    font-size: 15px;
+  }
+
+  .stack,
+  .grid-2 {
+    gap: 16px;
+  }
+
+  .sv-panel {
+    padding: 14px 12px;
+    border-width: 4px;
+    box-shadow:
+      0 0 0 3px var(--outline),
+      inset 0 0 0 2px var(--wood-deep),
+      inset 2px 2px 0 2px var(--paper-3),
+      4px 6px 0 3px rgba(40, 18, 4, 0.24);
+  }
+
+  .sv-panel--light {
+    padding: 12px;
+    border-width: 3px;
+    box-shadow:
+      0 0 0 3px var(--outline),
+      inset 0 0 0 2px var(--wood-deep),
+      4px 4px 0 2px rgba(40, 18, 4, 0.2);
+  }
+
+  .sv-panel__title {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-bottom: 12px;
+    font-size: 20px;
+  }
+
+  .sv-panel__title small {
+    font-size: 12px;
+  }
+
+  .page-head {
+    margin-bottom: 18px;
+  }
+
+  .sv-sign {
+    max-width: 100%;
+    margin: 18px auto 6px;
+    padding: 10px 20px 9px;
+  }
+
+  .sv-sign::before,
+  .sv-sign::after {
+    top: -22px;
+    height: 18px;
+  }
+
+  .sv-sign h1 {
+    font-size: 26px;
+  }
+
+  .sv-sign p {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+
+  .sv-btn {
+    padding: 7px 12px;
+    font-size: 14px;
+    gap: 6px;
+  }
+
+  .sv-btn--sm {
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+
+  .sv-note {
+    margin-bottom: 14px;
+    padding: 6px 10px;
+    font-size: 12px;
+    transform: none;
+  }
+
+  .footer {
+    margin-top: 24px;
+    padding: 0 6px;
+    line-height: 1.7;
+  }
+
+  .footer__hotkey {
+    display: none;
+  }
+
+  /* 移动端底部导航栏：自适应均分 + 图标下方中文短标签 */
+  .hotbar {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: min(440px, calc(100vw - 12px));
+    max-width: calc(100vw - 12px);
+    padding: 4px;
+    border-width: 3px;
+    box-shadow:
+      0 0 0 3px var(--outline),
+      0 5px 0 2px rgba(40, 18, 4, 0.32);
+  }
+
+  .hotbar__slot {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    height: 54px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 3px 1px;
+    border-width: 2px;
+    box-shadow:
+      inset 2px 2px 0 #c78a45,
+      inset -2px -2px 0 #ffe4b5;
+  }
+
+  .hotbar__slot + .hotbar__slot {
+    margin-left: 2px;
+  }
+
+  .hotbar__slot .px-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .hotbar__num,
+  .hotbar__tip {
+    display: none !important;
+  }
+
+  .hotbar__label {
+    display: block;
+    font-size: 10px;
+    line-height: 1.1;
+    white-space: nowrap;
+    color: var(--wood-deep);
+  }
+
+  .hotbar__slot.is-active::after {
+    inset: -4px;
+    border-width: 3px;
+  }
+
+  /* 弹窗移动端适配：内收关闭按钮，防止裁切，收紧内边距 */
+  .sv-modal,
+  .sv-modal--wide,
+  .sv-modal--dialogue {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .sv-modal--dialogue {
+    margin-bottom: calc(var(--hotbar-h) + env(safe-area-inset-bottom) + 16px);
+  }
+
+  .sv-modal__body {
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 16px 14px;
+    border-width: 4px;
+    box-shadow:
+      0 0 0 3px var(--outline),
+      inset 0 0 0 2px var(--wood-deep);
+  }
+
+  .sv-modal[data-variant='letter'] .sv-modal__body {
+    padding: 20px 16px 18px;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 27px, rgba(176, 110, 50, 0.32) 27px 28px) 0 54px,
+      linear-gradient(#fff6dc, #fbe8bd);
+  }
+
+  .sv-modal__close {
+    top: 8px;
+    right: 8px;
+    width: 36px;
+    height: 36px;
+    z-index: 5;
+    box-shadow: 2px 2px 0 rgba(40, 18, 4, 0.3);
+  }
+
+  .sv-modal__close .px-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .sv-modal__body > .mp-head,
+  .sv-modal__body > .letter-full > .letter-full__head {
+    padding-right: 40px;
+  }
+
+  .mp-head {
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+  }
+
+  .mp-head__title {
+    gap: 6px;
+  }
+
+  .mp-head__title h2 {
+    font-size: 19px;
+    line-height: 1.25;
+  }
+
+  .mp-inline-form {
+    padding: 12px;
+  }
+
+  .sv-auth-card__row {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 13px;
+  }
+
+  /* 防止 iOS 浏览器聚焦输入框时自动缩放页面 */
+  .sv-field input[type='text'],
+  .sv-field input[type='email'],
+  .sv-field input[type='password'],
+  .sv-field input[type='date'],
+  .sv-field input[type='url'],
+  .sv-field input[type='file'],
+  .sv-field select,
+  .sv-field textarea,
+  .sv-chat__input {
+    font-size: 16px;
+  }
+
+  .sv-swatch {
+    padding: 5px 8px;
+    min-height: 32px;
+  }
+
+  .sv-chat__list {
+    height: min(320px, 44dvh);
+    min-height: 180px;
+    padding: 10px;
+  }
+
   .sv-chat__row {
     max-width: 90%;
+  }
+
+  .sv-chat__input {
+    min-height: 46px;
+    padding: 8px;
+  }
+
+  .sv-chat__send {
+    min-width: 64px;
+    font-size: 14px;
+  }
+
+  .sv-chat__foot > span {
+    display: none;
+  }
+}
+
+@media (max-width: 375px) {
+  .topbar .hud__dial {
+    width: 46px;
+  }
+  .topbar .hud__info {
+    padding: 4px 7px;
+  }
+  .topbar .hud__date {
+    font-size: 14px;
+  }
+  .topbar .hud__gold {
+    padding: 5px 7px;
+    font-size: 12px;
+  }
+  .topbar .hud__gold .px-icon {
+    display: none;
   }
 }
 

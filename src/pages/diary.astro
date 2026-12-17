@@ -290,4 +290,56 @@ import Icon from '@/components/Icon.astro';
     font-size: 16px;
     color: var(--wood-deep);
   }
+
+  @media (max-width: 640px) {
+    .diary-bar {
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .diary-grid {
+      gap: 14px;
+    }
+    .envelope {
+      gap: 8px;
+      background:
+        repeating-linear-gradient(180deg, transparent 0 23px, rgba(176, 110, 50, 0.22) 23px 24px),
+        #fff6dc;
+    }
+    .envelope__title {
+      font-size: 19px;
+    }
+    .envelope__excerpt {
+      font-size: 14px;
+      line-height: 24px;
+    }
+    .envelope__foot {
+      flex-wrap: wrap;
+      gap: 6px 10px;
+    }
+    .letter-full__head {
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+    }
+    .letter-full__meta {
+      gap: 6px 8px;
+      font-size: 13px;
+    }
+    .letter-full__title {
+      font-size: 22px;
+    }
+    .letter-full__body {
+      font-size: 16px;
+      line-height: 28px;
+    }
+    .letter-full__body p {
+      margin-bottom: 14px;
+    }
+    .letter-full__foot {
+      margin-top: 18px;
+      gap: 8px;
+    }
+    .letter-full__sign {
+      font-size: 14px;
+    }
+  }
 </style>

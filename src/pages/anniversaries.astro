@@ -594,14 +594,125 @@ import Icon from '@/components/Icon.astro';
     color: var(--red);
   }
 
-  @media (max-width: 560px) {
+  .mile-item > div,
+  .cal-detail__list li > div {
+    min-width: 0;
+  }
+
+  @media (max-width: 640px) {
+    .next-banner__inner {
+      gap: 12px;
+    }
+    .next-banner__icon {
+      width: 54px;
+      height: 54px;
+      border-width: 3px;
+    }
+    .next-banner__icon .px-icon {
+      width: 32px;
+      height: 32px;
+    }
+    .next-banner__info {
+      min-width: 0;
+    }
+    .next-banner__info h2 {
+      font-size: 21px;
+    }
+    .next-banner__info p {
+      font-size: 13px;
+    }
+    .next-banner__count {
+      width: 100%;
+      justify-content: center;
+      padding: 8px 12px;
+    }
+    .next-banner__count .digits b {
+      min-width: 22px;
+      height: 30px;
+      font-size: 22px;
+    }
+
+    /* 手机端月历顶栏：标题居中一行，切换按钮整齐占满下方一行 */
+    .cal-head {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      grid-template-areas:
+        'title title title'
+        'prev today next';
+      align-items: center;
+      gap: 10px 8px;
+      margin-bottom: 12px;
+    }
+    .cal-head__center {
+      grid-area: title;
+      justify-content: center;
+      gap: 6px;
+    }
+    .cal-head__title {
+      font-size: 19px;
+    }
+    .cal-head > [data-cal-prev] {
+      grid-area: prev;
+    }
+    .cal-head__actions {
+      display: contents;
+    }
+    .cal-head__actions [data-cal-today] {
+      grid-area: today;
+      justify-self: center;
+      min-width: 84px;
+    }
+    .cal-head__actions [data-cal-next] {
+      grid-area: next;
+    }
+
+    .cal-weekdays {
+      gap: 2px;
+      font-size: 12px;
+    }
+    .cal-grid {
+      gap: 2px;
+    }
     .cal-cell {
-      min-height: 52px;
-      padding: 3px 4px;
+      min-height: 48px;
+      padding: 3px 2px;
+      align-items: center;
+      border-width: 2px;
+    }
+    .cal-cell__num {
+      font-size: 12px;
     }
     .cal-cell__icons .px-icon {
-      width: 18px;
-      height: auto;
+      width: 16px;
+      height: 16px;
+    }
+
+    .cal-detail {
+      padding: 10px;
+    }
+    .cal-detail__head strong {
+      font-size: 16px;
+    }
+    .cal-detail__list li {
+      gap: 8px;
+      padding: 8px;
+    }
+
+    .mile-item {
+      gap: 8px;
+      padding: 8px 10px;
+    }
+    .mile-item strong {
+      font-size: 15px;
+    }
+    .mile-item span {
+      font-size: 12px;
+    }
+    .mile-item__left {
+      font-size: 13px;
+    }
+    .mile-item__left b {
+      font-size: 17px;
     }
   }
 </style>

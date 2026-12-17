@@ -160,21 +160,22 @@ export function mountSdvFarmMap(
   let hoveredLandmark: Landmark | null = null;
   let nearbyPartner = false;
 
-  // 原版星露谷整数缩放档位：近景 3× (48px/格)，中景 2× (32px/格)，全景 (全图自适应)
+  // 原版星露谷整数缩放档位：桌面默认近景 3×，手机窄屏默认中景 2× 视野更开阔
   const ZOOM_PRESETS = [
     { label: '近景', mode: 'fixed' as const, scale: 3.0 },
     { label: '中景', mode: 'fixed' as const, scale: 2.0 },
     { label: '全景', mode: 'fit' as const, scale: 1.0 },
   ];
-  let zoomIdx = 0;
+  let zoomIdx = window.innerWidth <= 640 ? 1 : 0;
   let customScale: number | null = null;
-  let lastReportedZoomLabel = '近景';
+  let lastReportedZoomLabel = '';
 
   function reportZoomLabel(label: string) {
     if (label === lastReportedZoomLabel) return;
     lastReportedZoomLabel = label;
     callbacks.onZoomChange?.(label);
   }
+  reportZoomLabel(ZOOM_PRESETS[zoomIdx]!.label);
 
   function classifyScale(scale: number, viewW: number, viewH: number): string {
     const availH = Math.max(260, viewH - 110);
@@ -187,7 +188,7 @@ export function mountSdvFarmMap(
   const cam = {
     x: chars.p1.x * T,
     y: chars.p1.y * T,
-    scale: 3.0,
+    scale: ZOOM_PRESETS[zoomIdx]!.scale,
   };
 
   const minimapRect = { x: 14, y: 0, w: 180, h: 146, visible: false };
@@ -245,8 +246,9 @@ export function mountSdvFarmMap(
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const parent = canvas.parentElement;
+    const w = parent?.clientWidth || window.innerWidth;
+    const h = parent?.clientHeight || window.innerHeight;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     canvas.style.width = `${w}px`;
@@ -254,6 +256,7 @@ export function mountSdvFarmMap(
   }
   resize();
   window.addEventListener('resize', resize);
+  window.visualViewport?.addEventListener('resize', resize);
 
   function screenToWorld(clientX: number, clientY: number) {
     const rect = canvas.getBoundingClientRect();
@@ -1263,6 +1266,7 @@ export function mountSdvFarmMap(
     destroy() {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);

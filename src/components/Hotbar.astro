@@ -23,6 +23,7 @@ const emptySlots = 12 - NAV_ITEMS.length;
       >
         <span class="hotbar__num">{i + 1}</span>
         <Icon name={item.icon as IconName} scale={3} />
+        <span class="hotbar__label">{item.shortLabel}</span>
         <span class="hotbar__tip">{item.label}</span>
       </a>
     ))

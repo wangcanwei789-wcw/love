@@ -34,7 +34,7 @@ const fontFace = `@font-face{font-family:'Fusion Pixel';src:url('${fontUrl}') fo
 <html lang={SITE_CONFIG.lang} data-season="spring" data-daytime="day">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#d0782a" />
     <title>{fullTitle}</title>
@@ -101,7 +101,7 @@ const fontFace = `@font-face{font-family:'Fusion Pixel';src:url('${fontUrl}') fo
             </main>
 
             <footer class="footer">
-              <span data-footer-p1>{SITE_CONFIG.couple.me}</span> & <span data-footer-p2>{SITE_CONFIG.couple.you}</span> 的小农场 · 按数字键 1-6 快速切换 · 像素字体
+              <span data-footer-p1>{SITE_CONFIG.couple.me}</span> & <span data-footer-p2>{SITE_CONFIG.couple.you}</span> 的小农场<span class="footer__hotkey"> · 按数字键 1-6 快速切换</span> · 像素字体
               <a href={withBase('/fonts/OFL-fusion-pixel.txt')}>Fusion Pixel</a>
             </footer>
           </div>

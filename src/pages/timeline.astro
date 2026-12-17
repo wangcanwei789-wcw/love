@@ -225,11 +225,14 @@ import Icon from '@/components/Icon.astro';
   }
 
   @media (max-width: 720px) {
+    .tl {
+      gap: 20px;
+    }
     .tl__path {
       left: 22px;
     }
     .tl__item {
-      grid-template-columns: 44px 1fr;
+      grid-template-columns: 44px minmax(0, 1fr);
       gap: 16px;
     }
     .tl__node {
@@ -238,15 +241,66 @@ import Icon from '@/components/Icon.astro';
     .tl__item.is-left .tl__card,
     .tl__item.is-right .tl__card {
       grid-column: 2;
+      min-width: 0;
     }
     .tl__item .tl__card::after {
-      left: -27px !important;
+      left: -24px !important;
       right: auto !important;
     }
     .tl__year,
     .tl__end {
       justify-self: start;
       margin-left: 0;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .tl {
+      gap: 16px;
+    }
+    .tl__path {
+      left: 18px;
+      width: 18px;
+      border-width: 3px;
+    }
+    .tl__item {
+      grid-template-columns: 36px minmax(0, 1fr);
+      gap: 12px;
+    }
+    .tl__node {
+      width: 36px;
+      height: 36px;
+      margin-top: 14px;
+      border-width: 3px;
+    }
+    .tl__node .px-icon {
+      width: 20px;
+      height: 20px;
+    }
+    .tl__item .tl__card::after {
+      top: 26px;
+      width: 14px;
+      height: 6px;
+      left: -18px !important;
+      border-width: 2px;
+    }
+    .tl__year {
+      padding: 6px 16px 5px;
+      border-width: 3px;
+    }
+    .tl__year .sv-title {
+      font-size: 20px;
+    }
+    .tl__title {
+      font-size: 18px;
+    }
+    .tl__summary {
+      font-size: 14px;
+    }
+    .tl__end {
+      padding: 8px 14px;
+      font-size: 14px;
+      border-width: 3px;
     }
   }
 </style>
