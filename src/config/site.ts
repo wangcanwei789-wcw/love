@@ -3,7 +3,7 @@ export const SITE_CONFIG = {
   description: '我们的星露谷 · 恋爱记录',
   lang: 'zh-CN',
   /** 恋爱起始日期（YYYY-MM-DD）—— 请改成你们真正在一起的那天 */
-  startDate: '2026-9-24',
+  startDate: '2026-09-25',
   /** 农场名，会显示在首页标题牌上 */
   farmName: '心动谷',
   /** 两个人的昵称 */
