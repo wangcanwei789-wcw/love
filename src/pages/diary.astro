@@ -1,7 +1,293 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import Icon from '@/components/Icon.astro';
 ---
 
-<BaseLayout title="日记 | Love">
-  <!-- TODO: 恋爱日记页面内容 -->
+<BaseLayout title="日记信箱" active="diary" heading="日记信箱" subtitle="寄给彼此的信，每一封都值得拆开重读">
+  <div class="diary-bar" data-diary-filters hidden></div>
+
+  <section class="diary-grid" data-diary>
+    <div class="loading sv-panel"><Icon name="letter" scale={2} /> 正在打开信箱…</div>
+  </section>
 </BaseLayout>
+
+<script>
+  import { loadDiary } from '@/lib/data';
+  import { moodIcon } from '@/lib/icons';
+  import { formatDate, formatValleyDate } from '@/lib/love-time';
+  import { emptyState, errorState, esc, icon, openModal, paragraphs, showSourceNotice } from '@/lib/ui';
+  import type { DiaryEntry } from '@/types/love';
+
+  const host = document.querySelector<HTMLElement>('[data-diary]')!;
+  const filterBar = document.querySelector<HTMLElement>('[data-diary-filters]')!;
+
+  let allEntries: DiaryEntry[] = [];
+  let activeAuthor = 'ALL';
+
+  function openLetter(entry: DiaryEntry) {
+    const mood = moodIcon(entry.mood);
+    openModal(
+      `<article class="letter-full">
+        <header class="letter-full__head">
+          <div class="letter-full__meta">
+            <span>${icon('calendar', 1)} ${esc(formatDate(entry.date))}（${esc(formatValleyDate(entry.date))}）</span>
+            ${entry.mood ? `<span class="sv-chip sv-chip--red">${mood ? icon(mood, 1) : ''} ${esc(entry.mood)}</span>` : ''}
+          </div>
+          <h2 class="letter-full__title">${esc(entry.title)}</h2>
+        </header>
+        <div class="letter-full__body">${paragraphs(entry.content)}</div>
+        <footer class="letter-full__foot">
+          ${entry.tags?.length ? `<div class="chips">${entry.tags.map((t) => `<span class="sv-chip">${esc(t)}</span>`).join('')}</div>` : '<span></span>'}
+          <div class="letter-full__sign">
+            ${icon('heart', 1)}
+            <span>${entry.author ? `来自 ${esc(entry.author)}` : '寄给最爱的你'}</span>
+          </div>
+        </footer>
+      </article>`,
+      { variant: 'letter' }
+    );
+  }
+
+  function renderFilters() {
+    const authors = Array.from(new Set(allEntries.map((e) => e.author).filter(Boolean))) as string[];
+    if (authors.length <= 1) {
+      filterBar.hidden = true;
+      return;
+    }
+    filterBar.hidden = false;
+    const buttons = [
+      { key: 'ALL', label: `全部 (${allEntries.length})` },
+      ...authors.map((a) => ({
+        key: a,
+        label: `${a} (${allEntries.filter((e) => e.author === a).length})`,
+      })),
+    ];
+    filterBar.innerHTML = buttons
+      .map(
+        (b) =>
+          `<button class="sv-btn" type="button" data-author="${esc(b.key)}" aria-pressed="${
+            activeAuthor === b.key
+          }">${esc(b.label)}</button>`
+      )
+      .join('');
+    filterBar.querySelectorAll<HTMLButtonElement>('[data-author]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeAuthor = btn.dataset.author ?? 'ALL';
+        renderFilters();
+        renderList();
+      });
+    });
+  }
+
+  function renderList() {
+    const list =
+      activeAuthor === 'ALL' ? allEntries : allEntries.filter((e) => e.author === activeAuthor);
+
+    if (!list.length) {
+      host.innerHTML = `<div class="sv-panel diary-span">${emptyState('信箱里暂时还没有信', 'letter')}</div>`;
+      return;
+    }
+
+    host.innerHTML = list
+      .map((d) => {
+        const mood = moodIcon(d.mood);
+        const excerpt = d.content.replace(/\s+/g, ' ').slice(0, 86);
+        return `<article class="envelope sv-panel sv-panel--light" id="${esc(d.id)}" data-open="${esc(d.id)}" tabindex="0" role="button" aria-label="打开信件：${esc(d.title)}">
+          <div class="envelope__top">
+            <span class="envelope__date">${esc(formatValleyDate(d.date))}</span>
+            <span class="envelope__seal" title="${esc(d.mood ?? '信件')}">${icon(mood ?? 'letter', 2)}</span>
+          </div>
+          <h3 class="envelope__title">${esc(d.title)}</h3>
+          <p class="envelope__excerpt">${esc(excerpt)}${d.content.length > 86 ? '…' : ''}</p>
+          <div class="envelope__foot">
+            <div class="chips">
+              ${d.mood ? `<span class="sv-chip sv-chip--red">${esc(d.mood)}</span>` : ''}
+              ${(d.tags ?? []).slice(0, 2).map((t) => `<span class="sv-chip">${esc(t)}</span>`).join('')}
+            </div>
+            <span class="envelope__author">${d.author ? `—— ${esc(d.author)}` : '拆开阅读 ›'}</span>
+          </div>
+        </article>`;
+      })
+      .join('');
+
+    host.querySelectorAll<HTMLElement>('[data-open]').forEach((card) => {
+      const trigger = () => {
+        const entry = allEntries.find((e) => e.id === card.dataset.open);
+        if (entry) openLetter(entry);
+      };
+      card.addEventListener('click', trigger);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          trigger();
+        }
+      });
+    });
+  }
+
+  async function init() {
+    const { items, source, error } = await loadDiary();
+    showSourceNotice(source);
+    if (source === 'error') {
+      host.innerHTML = `<div class="sv-panel diary-span">${errorState(error)}</div>`;
+      return;
+    }
+    allEntries = [...items].sort((a, b) => b.date.localeCompare(a.date));
+    renderFilters();
+    renderList();
+
+    if (location.hash) {
+      const target = allEntries.find((e) => e.id === location.hash.slice(1));
+      if (target) openLetter(target);
+    }
+  }
+
+  init();
+</script>
+
+<style is:global>
+  .diary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+
+  .diary-grid {
+    display: grid;
+    gap: 20px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  }
+
+  .diary-span {
+    grid-column: 1 / -1;
+  }
+
+  .envelope {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 27px, rgba(176, 110, 50, 0.22) 27px 28px),
+      #fff6dc;
+    transition: transform 0.1s steps(2);
+  }
+
+  .envelope:hover {
+    transform: translateY(-4px);
+    background-color: #fffaf0;
+  }
+
+  .envelope__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .envelope__date {
+    padding: 0 8px;
+    font-size: 13px;
+    color: #fff3d0;
+    background: var(--wood-lo);
+    border: 2px solid var(--outline);
+  }
+
+  .envelope__seal {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    background: var(--paper-2);
+    border: 2px solid var(--wood-lo);
+  }
+
+  .envelope__title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: normal;
+    line-height: 1.3;
+  }
+
+  .envelope__excerpt {
+    margin: 0;
+    flex: 1;
+    color: var(--ink-soft);
+    line-height: 28px;
+  }
+
+  .envelope__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 2px dashed var(--paper-line);
+    font-size: 13px;
+  }
+
+  .envelope__author {
+    color: var(--wood-deep);
+    white-space: nowrap;
+  }
+
+  /* 弹窗信纸 */
+  .letter-full__head {
+    margin-bottom: 18px;
+    padding-bottom: 12px;
+    border-bottom: 3px double #c9a06a;
+  }
+
+  .letter-full__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+
+  .letter-full__meta > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .letter-full__title {
+    margin: 10px 0 0;
+    font-size: 28px;
+    font-weight: normal;
+    line-height: 1.3;
+  }
+
+  .letter-full__body {
+    font-size: 18px;
+    line-height: 32px;
+    min-height: 120px;
+  }
+
+  .letter-full__body p {
+    margin: 0 0 16px;
+  }
+
+  .letter-full__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 24px;
+    padding-top: 12px;
+    border-top: 2px dashed #c9a06a;
+  }
+
+  .letter-full__sign {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    color: var(--wood-deep);
+  }
+</style>

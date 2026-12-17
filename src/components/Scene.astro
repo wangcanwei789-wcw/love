@@ -1,0 +1,59 @@
+---
+import Icon from '@/components/Icon.astro';
+
+// 确定性的伪随机，保证每次构建结果一致
+let seed = 7;
+const rand = () => {
+  seed = (seed * 9301 + 49297) % 233280;
+  return seed / 233280;
+};
+
+const clouds = Array.from({ length: 5 }, (_, i) => ({
+  top: 4 + i * 7 + rand() * 6,
+  duration: 70 + rand() * 60,
+  delay: -rand() * 120,
+  scale: (0.8 + rand() * 0.9).toFixed(2),
+}));
+
+const particles = Array.from({ length: 22 }, () => ({
+  left: rand() * 100,
+  duration: 9 + rand() * 10,
+  delay: -rand() * 20,
+}));
+
+const stars = Array.from({ length: 40 }, () => ({
+  left: rand() * 100,
+  top: rand() * 60,
+  delay: rand() * 3,
+}));
+---
+
+<div class="scene" aria-hidden="true">
+  {
+    stars.map((s) => (
+      <i class="star-dot" style={`left:${s.left}%;top:${s.top}%;animation-delay:${s.delay}s`} />
+    ))
+  }
+  {
+    clouds.map((c) => (
+      <i
+        class="cloud"
+        style={`top:${c.top}%;--s:${c.scale};animation-duration:${c.duration}s;animation-delay:${c.delay}s`}
+      />
+    ))
+  }
+  {
+    particles.map((p) => (
+      <i
+        class="particle"
+        style={`left:${p.left}%;animation-duration:${p.duration}s;animation-delay:${p.delay}s`}
+      />
+    ))
+  }
+</div>
+
+<div class="ground" aria-hidden="true">
+  <span class="ground__tree ground__tree--l"><Icon name="tree" scale={6} /></span>
+  <span class="ground__tree ground__tree--l2"><Icon name="tree" scale={4} /></span>
+  <span class="ground__tree ground__tree--r"><Icon name="tree" scale={6} /></span>
+</div>

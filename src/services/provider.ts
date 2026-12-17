@@ -36,4 +36,5 @@ export interface DataProvider {
   listWishlist(): Promise<WishlistItem[]>;
   createWishlistItem(input: Omit<WishlistItem, 'id' | 'createdAt'>): Promise<WishlistItem>;
   toggleWishlistItem(id: RecordId, completed: boolean): Promise<WishlistItem>;
+  deleteWishlistItem(id: RecordId): Promise<void>;
 }

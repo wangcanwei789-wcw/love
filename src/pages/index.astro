@@ -1,7 +1,1516 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import Hud from '@/components/Hud.astro';
+import Icon from '@/components/Icon.astro';
+import { SITE_CONFIG, withBase } from '@/config/site';
+import type { IconName } from '@/lib/icons';
+import type { LandmarkId } from '@/lib/map/world';
+
+const { couple, farmName } = SITE_CONFIG;
+
+const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: string; icon: IconName }[] = [
+  { key: '1', id: 'home', label: '温馨农舍 · 恋爱天数', icon: 'house' },
+  { key: '2', id: 'timeline', label: '爷爷的神龛 · 时间线', icon: 'sign' },
+  { key: '3', id: 'diary', label: '书香花园 · 日记信箱', icon: 'letter' },
+  { key: '4', id: 'gallery', label: '玻璃温室 · 相册照片墙', icon: 'frame' },
+  { key: '5', id: 'anniversaries', label: '红顶大木屋 · 纪念日日历', icon: 'calendar' },
+  { key: '6', id: 'wishlist', label: '祝尼魔小屋 · 愿望清单', icon: 'scroll' },
+  { key: '7', action: 'hearts', label: '释放小心心 ♥', icon: 'heart' },
+];
 ---
 
-<BaseLayout title="Love">
-  <!-- TODO: 首页内容 -->
+<BaseLayout active="home" immersive>
+  <div class="game-shell">
+    <canvas class="game-canvas" data-farm-canvas aria-label="心动谷可走动像素农场地图"></canvas>
+
+    <!-- 左上角：农场木牌 + 昼夜/音效控制 -->
+    <div class="hud-tl">
+      <div class="farm-plaque">
+        <Icon name="house" scale={2} />
+        <div>
+          <h1 class="farm-plaque__name">{farmName}</h1>
+          <p class="farm-plaque__couple">
+            <span data-couple-p1>{couple.me}</span> <Icon name="heart" scale={1} /> <span data-couple-p2>{couple.you}</span> · <span data-plaque-break>相伴中</span>
+            <span class="sv-online-badge" data-partner-online hidden><span class="sv-online-dot"></span><span data-partner-online-text>TA 在线中</span></span>
+          </p>
+        </div>
+      </div>
+
+      <div class="hud-tl__tools">
+        <button class="sv-btn hud-mini-btn hud-auth-btn" type="button" data-auth-btn title="登录你或 TA 的账号以操控专属角色并记录内容">
+          <Icon name="heart-empty" scale={1} />
+          <span>恋人登录</span>
+        </button>
+        <button class="sv-btn hud-mini-btn" type="button" data-cycle-time title="切换白天 / 黄昏 / 夜晚">
+          <Icon name="sun" scale={1} />
+          <span data-time-label>白天</span>
+        </button>
+        <button class="sv-btn hud-mini-btn" type="button" data-cycle-zoom title="切换视野（也可滚动鼠标滚轮）">
+          <span data-zoom-label>视野：近景</span>
+        </button>
+        <button class="sv-btn hud-mini-btn" type="button" data-toggle-sound aria-pressed="true" title="开关像素音效">
+          <span data-sound-label>音效：开</span>
+        </button>
+        <button
+          class="sv-btn hud-mini-btn"
+          type="button"
+          data-import-sdv
+          title="导入你自己本地解包的正版星露谷 sdv-content 文件夹（仅存于本机浏览器，不上传服务器）"
+        >
+          <span data-sdv-status>导入正版素材</span>
+        </button>
+        <input type="file" data-sdv-input multiple hidden />
+        <a
+          class="sv-btn hud-mini-btn"
+          href={withBase('/tilesets/lpc/CREDITS.txt')}
+          target="_blank"
+          rel="noopener"
+          title="查看开源 LPC 回退素材作者鸣谢与协议"
+        >
+          <span>素材鸣谢</span>
+        </a>
+      </div>
+
+      <div class="hud-tl__notice" data-source-notice></div>
+    </div>
+
+    <!-- 右上角：原版星露谷时钟 & 季节 & 恋爱天数 HUD -->
+    <div class="hud-tr">
+      <Hud />
+    </div>
+
+    <!-- 右下角：原版星露谷竖向精力/心动值条 -->
+    <div class="energy-bar" data-energy-bar title="心动能量 100%">
+      <div class="energy-bar__cap"><Icon name="heart" scale={1} /></div>
+      <div class="energy-bar__track">
+        <div class="energy-bar__fill"></div>
+      </div>
+    </div>
+
+    <!-- 触屏端虚拟方向手柄 -->
+    <div class="dpad" aria-label="方向控制">
+      <button class="dpad__btn dpad__up" type="button" data-vdir="up" aria-label="向上走">▲</button>
+      <button class="dpad__btn dpad__left" type="button" data-vdir="left" aria-label="向左走">◀</button>
+      <button class="dpad__btn dpad__ok" type="button" data-vact aria-label="交互">E</button>
+      <button class="dpad__btn dpad__right" type="button" data-vdir="right" aria-label="向右走">▶</button>
+      <button class="dpad__btn dpad__down" type="button" data-vdir="down" aria-label="向下走">▼</button>
+    </div>
+
+    <!-- 中下角：交互提示气泡 + 12 格原版工具栏 -->
+    <div class="hud-bottom">
+      <button class="sv-btn nearby-pill" type="button" data-nearby-btn hidden>
+        <span data-nearby-text>[E] 打开</span>
+      </button>
+
+      <div class="controls-pill" data-controls-pill>
+        <span>WASD / 方向键走动 · 点击地图/小地图自动寻路 · 滚轮缩放 · 按 <b>E</b> 打开 · 按 <b>1-6</b> 前往功能建筑</span>
+      </div>
+
+      <nav class="hotbar hotbar--ingame" aria-label="农场快捷栏">
+        {
+          HOTBAR_SLOTS.map((slot) => (
+            <button
+              class="hotbar__slot"
+              type="button"
+              data-hotkey={slot.key}
+              data-walk-to={slot.id}
+              data-action={slot.action}
+              aria-label={slot.label}
+            >
+              <span class="hotbar__num">{slot.key}</span>
+              <Icon name={slot.icon} scale={3} />
+              <span class="hotbar__tip">{slot.label}</span>
+            </button>
+          ))
+        }
+        {Array.from({ length: 12 - HOTBAR_SLOTS.length }, () => (
+          <span class="hotbar__slot hotbar__slot--empty" aria-hidden="true" />
+        ))}
+      </nav>
+    </div>
+  </div>
 </BaseLayout>
+
+<script>
+  import { SITE_CONFIG } from '@/config/site';
+  import { getAuthState, mountAuthButton, refreshAuth, subscribeAuth } from '@/lib/auth';
+  import { breakdown } from '@/lib/love-time';
+  import { isSoundMuted, playClick, setSoundMuted } from '@/lib/map/audio';
+  import { mountSmartFarmMap } from '@/lib/map/boot';
+  import type { Direction } from '@/lib/map/engine';
+  import {
+    loadAllFarmData,
+    openHomeCustomizerModal,
+    openLandmarkModal,
+    openPartnerDialogue,
+  } from '@/lib/map/panels';
+  import { connectFarmRealtime, type PartnerPresenceInfo, type RealtimeSyncController } from '@/lib/map/realtime';
+  import type { Landmark, LandmarkId } from '@/lib/map/world';
+  import type { CharacterProfile, CharacterSlot } from '@/types/love';
+
+  const { startDate } = SITE_CONFIG;
+
+  /* ---------- 相伴时间与精力条提示 ---------- */
+  function updateMeta() {
+    const b = breakdown(startDate, new Date());
+    const parts = [b.years && `${b.years}年`, b.months && `${b.months}个月`, `${b.days}天`].filter(Boolean);
+    const el = document.querySelector('[data-plaque-break]');
+    if (el) el.textContent = `已相伴 ${parts.join(' ')}`;
+    const bar = document.querySelector<HTMLElement>('[data-energy-bar]');
+    if (bar) bar.title = `心动能量 100% · 已相伴 ${parts.join(' ')}`;
+  }
+
+  /* ---------- 昼夜切换 ---------- */
+  const TIMES = ['day', 'dusk', 'night'] as const;
+  const TIME_LABEL: Record<(typeof TIMES)[number], string> = {
+    day: '白天',
+    dusk: '黄昏',
+    night: '夜晚',
+  };
+
+  function syncTimeLabel() {
+    const cur = (document.documentElement.dataset.daytime as (typeof TIMES)[number]) || 'day';
+    const el = document.querySelector('[data-time-label]');
+    if (el) el.textContent = TIME_LABEL[cur] ?? '白天';
+  }
+
+  document.querySelector('[data-cycle-time]')?.addEventListener('click', () => {
+    playClick();
+    const cur = (document.documentElement.dataset.daytime as (typeof TIMES)[number]) || 'day';
+    const next = TIMES[(TIMES.indexOf(cur) + 1) % TIMES.length]!;
+    document.documentElement.dataset.daytime = next;
+    syncTimeLabel();
+  });
+
+  /* ---------- 音效开关 ---------- */
+  const soundBtn = document.querySelector<HTMLButtonElement>('[data-toggle-sound]');
+  const soundLabel = document.querySelector<HTMLElement>('[data-sound-label]');
+  soundBtn?.addEventListener('click', () => {
+    const nextMuted = !isSoundMuted();
+    setSoundMuted(nextMuted);
+    if (!nextMuted) playClick();
+    soundBtn.setAttribute('aria-pressed', String(!nextMuted));
+    if (soundLabel) soundLabel.textContent = nextMuted ? '音效：关' : '音效：开';
+  });
+
+  /* ---------- 挂载高精度可走动农场 ---------- */
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-farm-canvas]')!;
+  const nearbyBtn = document.querySelector<HTMLButtonElement>('[data-nearby-btn]')!;
+  const nearbyText = document.querySelector<HTMLElement>('[data-nearby-text]')!;
+  const controlsPill = document.querySelector<HTMLElement>('[data-controls-pill]')!;
+
+  let activeSlotBtn: HTMLButtonElement | null = null;
+  function setActiveSlot(btn: HTMLButtonElement | null) {
+    activeSlotBtn?.classList.remove('is-active');
+    activeSlotBtn = btn;
+    activeSlotBtn?.classList.add('is-active');
+  }
+
+  const sdvBtn = document.querySelector<HTMLButtonElement>('[data-import-sdv]');
+  const sdvStatus = document.querySelector<HTMLElement>('[data-sdv-status]');
+  const sdvInput = document.querySelector<HTMLInputElement>('[data-sdv-input]');
+  sdvInput?.setAttribute('webkitdirectory', '');
+
+  const zoomLabel = document.querySelector<HTMLElement>('[data-zoom-label]');
+  const coupleP1El = document.querySelector<HTMLElement>('[data-couple-p1]');
+  const coupleP2El = document.querySelector<HTMLElement>('[data-couple-p2]');
+  const partnerOnlineEl = document.querySelector<HTMLElement>('[data-partner-online]');
+  const partnerOnlineTextEl = document.querySelector<HTMLElement>('[data-partner-online-text]');
+
+  let currentNearbyLandmark: Landmark | null = null;
+  let currentNearbyPartner: CharacterProfile | null = null;
+  let partnerPresence: PartnerPresenceInfo = { online: false };
+  let realtime: RealtimeSyncController | null = null;
+  let realtimeKey = '';
+
+  function syncNearbyPrompt() {
+    if (currentNearbyLandmark) {
+      nearbyText.textContent = `[E] 打开 ${currentNearbyLandmark.name} · ${currentNearbyLandmark.subtitle}`;
+      nearbyBtn.hidden = false;
+      controlsPill.hidden = true;
+    } else if (currentNearbyPartner) {
+      nearbyText.textContent = `[E] 和 ${currentNearbyPartner.displayName} 打招呼 ♥`;
+      nearbyBtn.hidden = false;
+      controlsPill.hidden = true;
+    } else {
+      nearbyBtn.hidden = true;
+      controlsPill.hidden = false;
+    }
+  }
+
+  function syncPartnerOnlineBadge() {
+    if (!partnerOnlineEl || !partnerOnlineTextEl) return;
+    if (!partnerPresence.online) {
+      partnerOnlineEl.hidden = true;
+      return;
+    }
+    const name = partnerPresence.displayName || 'TA';
+    partnerOnlineTextEl.textContent = partnerPresence.activeLandmark
+      ? `${name} 在${partnerPresence.activeLandmark}`
+      : `${name} 正在农场里`;
+    partnerOnlineEl.hidden = false;
+  }
+
+  const panelHooks = {
+    onCelebrate: () => engine.burstHearts(),
+    onProfileSaved: () => {
+      const slot = getAuthState().member?.slot;
+      if (slot) realtime?.sendProfileUpdated(slot);
+    },
+    onPreviewAvatar: (previewAvatar: import('@/types/love').CharacterAppearance | null) => {
+      const st = getAuthState();
+      const slot = st.member?.slot ?? st.activeSlot;
+      if (!previewAvatar) {
+        engine.setCharactersState({ activeSlot: st.activeSlot, profiles: st.profiles });
+        return;
+      }
+      const nextProfiles = {
+        p1: { ...st.profiles.p1 },
+        p2: { ...st.profiles.p2 },
+      };
+      nextProfiles[slot] = { ...nextProfiles[slot], avatar: { ...previewAvatar } };
+      engine.setCharactersState({ activeSlot: st.activeSlot, profiles: nextProfiles });
+    },
+    onPanelOpenChange: (label: string | null) => {
+      realtime?.setActiveLandmark(label);
+    },
+    isPartnerOnline: () => partnerPresence.online,
+  };
+
+  const engine = mountSmartFarmMap(canvas, {
+    onModeChange(mode) {
+      if (!sdvStatus) return;
+      if (mode === 'sdv-local') sdvStatus.textContent = '原版画质 ✓';
+      else if (mode === 'sdv-imported') sdvStatus.textContent = '已导入原版 ✓';
+      else if (mode === 'lpc') sdvStatus.textContent = '导入正版素材';
+      else sdvStatus.textContent = '加载素材…';
+    },
+    onZoomChange(label) {
+      if (zoomLabel) zoomLabel.textContent = `视野：${label}`;
+    },
+    onOpenLandmark(lm) {
+      openLandmarkModal(lm, panelHooks);
+    },
+    onNearbyChange(lm) {
+      currentNearbyLandmark = lm;
+      syncNearbyPrompt();
+    },
+    onNearbyPartnerChange(partner) {
+      currentNearbyPartner = partner;
+      syncNearbyPrompt();
+    },
+    onInteractPartner(partner) {
+      openPartnerDialogue(partner, panelHooks);
+    },
+    onLocalMove(pose) {
+      realtime?.sendMove(pose);
+    },
+    onLocalHearts(slot: CharacterSlot) {
+      realtime?.sendHearts(slot);
+    },
+  });
+
+  // 挂载登录按钮并同步双人角色状态 + Supabase Realtime 双人实时同屏
+  mountAuthButton(document.querySelector<HTMLButtonElement>('[data-auth-btn]'), {
+    onEditProfile: () => {
+      void openHomeCustomizerModal(panelHooks);
+    },
+  });
+
+  subscribeAuth((st) => {
+    if (coupleP1El) coupleP1El.textContent = st.profiles.p1.displayName;
+    if (coupleP2El) coupleP2El.textContent = st.profiles.p2.displayName;
+
+    engine.setCharactersState({
+      activeSlot: st.activeSlot,
+      profiles: st.profiles,
+    });
+
+    const nextKey = !st.isDemo && st.status === 'member' && st.member
+      ? `${st.member.userId}:${st.member.slot}:${st.member.displayName}`
+      : '';
+
+    if (nextKey !== realtimeKey) {
+      realtime?.disconnect();
+      realtime = null;
+      realtimeKey = nextKey;
+      if (nextKey && st.member) {
+        realtime = connectFarmRealtime({
+          mySlot: st.member.slot,
+          myDisplayName: st.member.displayName,
+          onPartnerPose(pose) {
+            engine.setPartnerRemotePose(pose);
+          },
+          onPartnerHearts(slot) {
+            engine.burstHeartsAtSlot(slot);
+          },
+          onPartnerPresence(info) {
+            partnerPresence = info;
+            syncPartnerOnlineBadge();
+          },
+          onPartnerProfileUpdated() {
+            void refreshAuth();
+          },
+        });
+      }
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    realtime?.disconnect();
+  });
+
+  sdvBtn?.addEventListener('click', () => {
+    playClick();
+    sdvInput?.click();
+  });
+  sdvInput?.addEventListener('change', async () => {
+    const files = sdvInput.files;
+    if (!files || !files.length) return;
+    if (sdvStatus) sdvStatus.textContent = '导入中…';
+    try {
+      await engine.importFolder(files);
+    } catch (err) {
+      if (sdvStatus) sdvStatus.textContent = '导入失败，请重选';
+      alert(err instanceof Error ? err.message : '导入正版素材失败');
+    } finally {
+      sdvInput.value = '';
+    }
+  });
+
+  nearbyBtn.addEventListener('click', () => engine.triggerNearby());
+
+  // 视野缩放按钮
+  document.querySelector('[data-cycle-zoom]')?.addEventListener('click', () => {
+    playClick();
+    const name = engine.cycleZoom();
+    if (zoomLabel) zoomLabel.textContent = `视野：${name}`;
+  });
+
+  // 底部 12 格工具栏点击与 1-7 快捷键
+  function activateSlot(btn: HTMLButtonElement) {
+    setActiveSlot(btn);
+    if (btn.dataset.action === 'hearts') {
+      engine.burstHearts();
+      return;
+    }
+    const id = btn.dataset.walkTo as LandmarkId | undefined;
+    if (id) engine.walkToLandmark(id);
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('.hotbar--ingame .hotbar__slot[data-hotkey]').forEach((btn) => {
+    btn.addEventListener('click', () => activateSlot(btn));
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    if (document.querySelector('dialog[open]')) return;
+    const btn = document.querySelector<HTMLButtonElement>(`.hotbar--ingame [data-hotkey="${e.key}"]`);
+    if (btn) {
+      e.preventDefault();
+      activateSlot(btn);
+    }
+  });
+
+  // 触屏虚拟手柄
+  document.querySelectorAll<HTMLButtonElement>('[data-vdir]').forEach((btn) => {
+    const dir = btn.dataset.vdir as Direction;
+    const start = (e: Event) => {
+      e.preventDefault();
+      engine.setVirtualKey(dir);
+    };
+    const stop = () => engine.setVirtualKey(null);
+    btn.addEventListener('pointerdown', start);
+    btn.addEventListener('pointerup', stop);
+    btn.addEventListener('pointerleave', stop);
+    btn.addEventListener('pointercancel', stop);
+  });
+  document.querySelector('[data-vact]')?.addEventListener('click', () => engine.triggerNearby());
+
+  // 预加载全部数据
+  loadAllFarmData();
+  updateMeta();
+  syncTimeLabel();
+  setInterval(updateMeta, 60_000);
+</script>
+
+<style is:global>
+  /* 全屏星露谷游戏容器 */
+  .game-shell {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #1a3a1e;
+  }
+
+  .game-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    user-select: none;
+  }
+
+  /* 左上角农场木牌 */
+  .hud-tl {
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 30;
+    display: grid;
+    gap: 8px;
+    max-width: min(320px, calc(100vw - 240px));
+    pointer-events: none;
+  }
+
+  .hud-tl > * {
+    pointer-events: auto;
+  }
+
+  .farm-plaque {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    padding: 8px 14px;
+    background: var(--paper);
+    border: 4px solid var(--wood);
+    border-top-color: var(--wood-hi);
+    border-bottom-color: var(--wood-lo);
+    box-shadow:
+      0 0 0 3px var(--outline),
+      inset 0 0 0 2px var(--wood-deep),
+      5px 6px 0 2px rgba(35, 16, 4, 0.35);
+  }
+
+  .farm-plaque__name {
+    margin: 0;
+    font-size: 20px;
+    font-weight: normal;
+    line-height: 1.15;
+  }
+
+  .farm-plaque__couple {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .hud-tl__tools {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .hud-mini-btn {
+    padding: 4px 10px;
+    font-size: 13px;
+    gap: 5px;
+  }
+
+  .hud-tl__notice .sv-note {
+    margin: 0;
+    transform: none;
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+
+  /* 右上角 HUD */
+  .hud-tr {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 30;
+  }
+
+  /* 右下角原版竖向精力/心动条 */
+  .energy-bar {
+    position: fixed;
+    right: 16px;
+    bottom: 18px;
+    z-index: 30;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 4px;
+    background: var(--wood);
+    border: 3px solid var(--wood-hi);
+    border-bottom-color: var(--wood-lo);
+    box-shadow:
+      0 0 0 3px var(--outline),
+      4px 6px 0 2px rgba(35, 16, 4, 0.35);
+  }
+
+  .energy-bar__cap {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 22px;
+    background: var(--paper);
+    border: 2px solid var(--wood-deep);
+  }
+
+  .energy-bar__track {
+    width: 18px;
+    height: 112px;
+    padding: 2px;
+    background: #42200c;
+    border: 2px solid var(--outline);
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .energy-bar__fill {
+    width: 100%;
+    height: 100%;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 6px, rgba(255, 255, 255, 0.18) 6px 8px),
+      linear-gradient(180deg, #9be048 0%, #52b332 60%, #378726 100%);
+  }
+
+  /* 中下角工具栏与交互提示 */
+  .hud-bottom {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    z-index: 40;
+    transform: translateX(-50%);
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .hotbar--ingame {
+    position: static;
+    transform: none;
+  }
+
+  .hotbar--ingame button.hotbar__slot {
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .controls-pill {
+    padding: 4px 12px;
+    font-size: 12px;
+    color: #fff6dc;
+    background: rgba(45, 22, 8, 0.78);
+    border: 2px solid var(--wood);
+    box-shadow: 0 0 0 2px var(--outline);
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .controls-pill b {
+    font-weight: normal;
+    color: #ffe359;
+  }
+
+  .nearby-pill[hidden],
+  .controls-pill[hidden] {
+    display: none !important;
+  }
+
+  .nearby-pill {
+    padding: 6px 16px;
+    font-size: 15px;
+    background: #fff3b0;
+    border-color: var(--red);
+    color: var(--red-deep);
+    box-shadow:
+      0 0 0 2px var(--outline),
+      0 4px 0 2px rgba(40, 18, 4, 0.35);
+    animation: bounce 0.55s steps(2) infinite alternate;
+  }
+
+  /* 移动端虚拟手柄 */
+  .dpad {
+    position: fixed;
+    left: 14px;
+    bottom: 92px;
+    z-index: 35;
+    display: none;
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 4px;
+    opacity: 0.9;
+  }
+
+  .dpad__btn {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    font-size: 15px;
+    cursor: pointer;
+    background: var(--paper);
+    border: 3px solid var(--outline);
+    box-shadow: inset 0 -3px 0 var(--paper-3);
+    touch-action: none;
+    user-select: none;
+  }
+
+  .dpad__btn:active {
+    background: var(--wood-hi);
+  }
+
+  .dpad__up {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .dpad__left {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .dpad__ok {
+    grid-column: 2;
+    grid-row: 2;
+    background: #fff1a8;
+    color: var(--red-deep);
+  }
+  .dpad__right {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .dpad__down {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  @media (pointer: coarse), (max-width: 780px) {
+    .dpad {
+      display: grid;
+    }
+    .energy-bar,
+    .controls-pill {
+      display: none;
+    }
+    .hud-tl {
+      max-width: calc(100vw - 170px);
+    }
+    .farm-plaque {
+      padding: 6px 10px;
+    }
+    .farm-plaque__name {
+      font-size: 16px;
+    }
+  }
+
+  /* ========================================================================
+     原版风格底部 NPC 对话框 (sdv-dlg)
+     ======================================================================== */
+
+  .sdv-dlg {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 22px;
+    align-items: stretch;
+  }
+
+  .sdv-dlg__text-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 152px;
+  }
+
+  .sdv-dlg__text {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.7;
+    color: var(--ink);
+  }
+
+  .sdv-dlg__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .sdv-dlg__portrait-col {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 8px;
+    padding-left: 18px;
+    border-left: 4px solid var(--wood);
+  }
+
+  .sdv-dlg__frame {
+    width: 136px;
+    height: 136px;
+    padding: 2px;
+    background: var(--wood-hi);
+    border: 4px solid var(--outline);
+    box-shadow: inset 0 0 0 3px var(--wood-deep);
+    line-height: 0;
+  }
+
+  .sdv-dlg__frame img {
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    display: block;
+  }
+
+  .sdv-dlg__name {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 124px;
+    padding: 3px 12px;
+    font-size: 18px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+  }
+
+  @media (max-width: 600px) {
+    .sdv-dlg {
+      grid-template-columns: 1fr;
+    }
+    .sdv-dlg__portrait-col {
+      grid-row: 1;
+      border-left: 0;
+      border-bottom: 3px solid var(--wood);
+      padding: 0 0 12px;
+      grid-template-columns: auto auto;
+      justify-content: start;
+      gap: 12px;
+    }
+    .sdv-dlg__frame {
+      width: 88px;
+      height: 88px;
+    }
+    .sdv-dlg__text-col {
+      min-height: 96px;
+    }
+    .sdv-dlg__text {
+      font-size: 18px;
+    }
+  }
+
+  /* ========================================================================
+     地图内弹出面板通用样式 (mp-*)
+     ======================================================================== */
+
+  .mp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 3px double var(--wood-lo);
+  }
+
+  .mp-head__title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .mp-head__title h2 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: normal;
+  }
+
+  .mp-head__link {
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+
+  .mp-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .mp-filters .sv-btn {
+    padding: 5px 12px;
+    font-size: 14px;
+  }
+
+  /* 农舍面板 */
+  .mp-home {
+    text-align: center;
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+  }
+
+  .mp-home__couple {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 14px;
+    font-size: 18px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+  }
+
+  .mp-home__lead,
+  .mp-home__break,
+  .mp-home__since,
+  .mp-home__hint {
+    margin: 0;
+  }
+
+  .mp-home__break {
+    font-size: 18px;
+    color: var(--wood-deep);
+  }
+
+  .mp-home__since {
+    font-size: 13px;
+    color: var(--ink-soft);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .home-counter__digits {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .home-counter__digits b {
+    display: grid;
+    place-items: center;
+    width: clamp(40px, 10vw, 56px);
+    height: clamp(54px, 13vw, 72px);
+    font-size: clamp(32px, 8vw, 50px);
+    font-weight: normal;
+    line-height: 1;
+    color: #8a1d0d;
+    background: linear-gradient(#fff8e2 0 50%, #ffeec4 50%);
+    border: 4px solid var(--outline);
+    box-shadow: inset 0 -4px 0 #f0d08f, 3px 3px 0 rgba(40, 18, 4, 0.25);
+  }
+
+  .mp-box {
+    width: 100%;
+    margin-top: 6px;
+    padding: 12px 14px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+    text-align: left;
+  }
+
+  .mp-box__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 15px;
+  }
+
+  .mp-box__head span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .mp-box__head small {
+    color: var(--ink-soft);
+  }
+
+  .hearts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .heart-slot {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+  }
+
+  .heart-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    overflow: hidden;
+  }
+
+  .mp-home__hint {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .mp-home__hint b {
+    color: var(--red);
+    font-weight: normal;
+  }
+
+  .mp-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .mp-stats span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    font-size: 13px;
+    background: #fff6dc;
+    border: 2px solid var(--paper-line);
+  }
+
+  /* 时间线面板 */
+  .mp-year-bar {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 12px 0 8px;
+    padding: 3px 12px;
+    color: #fff3d0;
+    background: var(--red);
+    border: 3px solid var(--outline);
+  }
+
+  .mp-year-bar small {
+    font-size: 12px;
+    opacity: 0.85;
+  }
+
+  .mp-tl-list {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .mp-tl-card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    padding: 12px;
+    background: #fff7e2;
+    border: 3px solid var(--wood-lo);
+  }
+
+  .mp-tl-card__icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    background: var(--paper-2);
+    border: 2px solid var(--outline);
+  }
+
+  .mp-tl-card__date {
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  .mp-tl-card__body h3 {
+    margin: 2px 0 6px;
+    font-size: 19px;
+    font-weight: normal;
+  }
+
+  .mp-tl-card__body p {
+    margin: 0 0 8px;
+    font-size: 14px;
+  }
+
+  .mp-tl-card__cover {
+    width: min(320px, 100%);
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border: 3px solid var(--outline);
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  /* 日记面板 */
+  .mp-diary-grid {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  }
+
+  .mp-envelope {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    text-align: left;
+    cursor: pointer;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 23px, rgba(176, 110, 50, 0.2) 23px 24px),
+      #fff6dc;
+    border: 3px solid var(--outline);
+    box-shadow: 3px 3px 0 rgba(40, 18, 4, 0.22);
+  }
+
+  .mp-envelope:hover {
+    transform: translateY(-2px);
+    background-color: #fffbf0;
+  }
+
+  .mp-envelope__top,
+  .mp-envelope__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mp-date-tag {
+    padding: 0 6px;
+    font-size: 12px;
+    color: #fff3d0;
+    background: var(--wood-lo);
+    border: 2px solid var(--outline);
+  }
+
+  .mp-envelope h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: normal;
+  }
+
+  .mp-envelope p {
+    margin: 0;
+    flex: 1;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 24px;
+  }
+
+  .mp-author {
+    font-size: 12px;
+    color: var(--wood-deep);
+  }
+
+  .letter-full__head {
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 3px double #c9a06a;
+  }
+
+  .letter-full__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .letter-full__title {
+    margin: 8px 0 0;
+    font-size: 26px;
+    font-weight: normal;
+  }
+
+  .letter-full__body {
+    font-size: 17px;
+    line-height: 32px;
+    min-height: 110px;
+  }
+
+  .letter-full__body p {
+    margin: 0 0 14px;
+  }
+
+  .letter-full__foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 2px dashed #c9a06a;
+  }
+
+  .letter-full__sign {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--wood-deep);
+  }
+
+  /* 相册面板 */
+  .mp-photo-grid {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  }
+
+  .mp-photo {
+    display: grid;
+    gap: 6px;
+    padding: 8px;
+    text-align: left;
+    cursor: pointer;
+    background: #fff7e2;
+    border: 3px solid var(--outline);
+    box-shadow: 3px 3px 0 rgba(40, 18, 4, 0.22);
+  }
+
+  .mp-photo:hover {
+    transform: translateY(-2px);
+  }
+
+  .mp-photo__img {
+    position: relative;
+    border: 2px solid var(--outline);
+    line-height: 0;
+  }
+
+  .mp-photo__img img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+  }
+
+  .mp-photo__tag {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    padding: 0 5px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #fff3d0;
+    background: rgba(59, 29, 10, 0.85);
+    border: 1px solid var(--wood-hi);
+  }
+
+  .mp-photo strong {
+    font-weight: normal;
+    font-size: 15px;
+  }
+
+  .mp-photo span {
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  .mp-counter {
+    padding: 2px 10px;
+    font-size: 14px;
+    background: var(--paper-2);
+    border: 2px solid var(--wood-lo);
+  }
+
+  .mp-lb {
+    display: grid;
+    gap: 12px;
+  }
+
+  .mp-lb__stage {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .mp-lb__frame {
+    margin: 0;
+    border: 4px solid var(--outline);
+    background: #2b1708;
+    display: grid;
+    place-items: center;
+    line-height: 0;
+  }
+
+  .mp-lb__frame img {
+    max-width: 100%;
+    max-height: 54vh;
+    object-fit: contain;
+    image-rendering: auto;
+  }
+
+  .mp-lb__info h3 {
+    margin: 0 0 6px;
+    font-size: 20px;
+    font-weight: normal;
+  }
+
+  /* 纪念日面板 */
+  .mp-next {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    background: #ffe7dc;
+    border: 3px solid var(--red);
+  }
+
+  .mp-next__info {
+    flex: 1;
+    min-width: 180px;
+    display: grid;
+    gap: 2px;
+  }
+
+  .mp-next__info small {
+    font-size: 12px;
+    color: var(--red-deep);
+  }
+
+  .mp-next__info strong {
+    font-weight: normal;
+    font-size: 20px;
+  }
+
+  .mp-next__info span {
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .mp-next__days b {
+    font-weight: normal;
+    font-size: 26px;
+    color: var(--red);
+  }
+
+  .mp-cal-layout {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+
+  @media (max-width: 720px) {
+    .mp-cal-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .mp-cal__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .mp-cal__head strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: normal;
+    font-size: 17px;
+  }
+
+  .mp-cal__wk,
+  .mp-cal__grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+  }
+
+  .mp-cal__wk {
+    text-align: center;
+    font-size: 12px;
+    color: var(--wood-deep);
+    margin-bottom: 4px;
+  }
+
+  .mp-cal-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 3px 4px;
+    font-size: 12px;
+    cursor: pointer;
+    background: #fff5d9;
+    border: 2px solid var(--wood-lo);
+  }
+
+  .mp-cal-cell.is-empty {
+    cursor: default;
+    background: rgba(147, 68, 26, 0.1);
+    border-color: transparent;
+  }
+
+  .mp-cal-cell.is-today {
+    background: #fff1a8;
+    border-color: var(--red);
+  }
+
+  .mp-cal-cell.has-event {
+    background: #ffe2d6;
+  }
+
+  .mp-cal-cell.is-selected {
+    outline: 2px solid var(--outline);
+  }
+
+  .mp-cal-icons {
+    display: flex;
+    gap: 2px;
+    align-self: center;
+  }
+
+  .mp-cal__detail {
+    margin-top: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    background: var(--paper-2);
+    border: 2px solid var(--wood-lo);
+  }
+
+  .mp-upcoming h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: normal;
+  }
+
+  .mp-upcoming ul {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mp-upcoming li {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    background: var(--paper-2);
+    border: 2px solid var(--paper-3);
+    font-size: 13px;
+  }
+
+  .mp-upcoming li strong {
+    display: block;
+    font-weight: normal;
+    font-size: 14px;
+  }
+
+  .mp-upcoming li span {
+    color: var(--ink-soft);
+    font-size: 12px;
+  }
+
+  .mp-upcoming li em {
+    font-style: normal;
+    color: var(--red);
+  }
+
+  /* 愿望清单面板 */
+  .mp-bundle {
+    padding: 12px;
+    margin-bottom: 12px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+  }
+
+  .mp-bundle__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .mp-bundle__row span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mp-bundle__row b,
+  .mp-bundle__row strong {
+    font-weight: normal;
+    color: var(--green-deep);
+  }
+
+  .mp-bundle__bar {
+    height: 18px;
+    padding: 2px;
+    background: #5a3216;
+    border: 3px solid var(--outline);
+  }
+
+  .mp-bundle__bar > div {
+    height: 100%;
+    background: linear-gradient(#9ae04a, var(--green) 60%, var(--green-deep));
+    transition: width 0.25s steps(6);
+  }
+
+  .mp-toast {
+    margin-bottom: 10px;
+    padding: 6px 10px;
+    font-size: 13px;
+    background: #fff6a8;
+    border: 2px solid var(--outline);
+  }
+
+  .mp-wish-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .mp-wish {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: start;
+    gap: 12px;
+    padding: 10px 12px;
+    background: #fff7e2;
+    border: 3px solid var(--wood-lo);
+  }
+
+  .mp-wish.is-done {
+    background: #f0f7dc;
+    border-color: var(--green-deep);
+  }
+
+  .mp-wish.is-done strong {
+    text-decoration: line-through;
+    color: var(--ink-soft);
+  }
+
+  .mp-wish__check {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    cursor: pointer;
+    background: #fffdf4;
+    border: 3px solid var(--outline);
+  }
+
+  .mp-wish__body strong {
+    display: block;
+    font-weight: normal;
+    font-size: 17px;
+  }
+
+  .mp-wish__body p {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+</style>

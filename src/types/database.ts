@@ -42,20 +42,50 @@ export type Database = {
         };
         Relationships: [];
       };
+      character_profiles: {
+        Row: {
+          avatar_config: NonNullable<Json>;
+          character_slot: string;
+          display_name: string;
+          updated_at: string;
+        };
+        Insert: {
+          avatar_config?: NonNullable<Json>;
+          character_slot: string;
+          display_name: string;
+          updated_at?: string;
+        };
+        Update: {
+          avatar_config?: NonNullable<Json>;
+          character_slot?: string;
+          display_name?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       couple_members: {
         Row: {
+          avatar_config: NonNullable<Json>;
+          character_slot: string;
           created_at: string;
           display_name: string;
+          updated_at: string;
           user_id: string;
         };
         Insert: {
+          avatar_config?: NonNullable<Json>;
+          character_slot?: string;
           created_at?: string;
           display_name: string;
+          updated_at?: string;
           user_id: string;
         };
         Update: {
+          avatar_config?: NonNullable<Json>;
+          character_slot?: string;
           created_at?: string;
           display_name?: string;
+          updated_at?: string;
           user_id?: string;
         };
         Relationships: [];
@@ -125,7 +155,7 @@ export type Database = {
           location?: string | null;
           storage_path?: string | null;
           taken_at?: string | null;
-          url?: string;
+          url: string;
         };
         Relationships: [];
       };

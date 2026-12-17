@@ -1,7 +1,607 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import Icon from '@/components/Icon.astro';
 ---
 
-<BaseLayout title="纪念日 | Love">
-  <!-- TODO: 纪念日与清单页面内容 -->
+<BaseLayout title="纪念日" active="anniversaries" heading="鹈鹕镇日历" subtitle="每一个值得庆祝的日子，都画上了红圈">
+  <div class="stack">
+    <section class="sv-panel next-banner" data-next-banner>
+      <div class="loading"><Icon name="calendar" scale={2} /> 正在翻开日历…</div>
+    </section>
+
+    <section class="sv-panel cal-board">
+      <div class="cal-head">
+        <button class="sv-btn sv-btn--icon" type="button" data-cal-prev aria-label="上个月">
+          <Icon name="arrow-left" scale={2} />
+        </button>
+        <div class="cal-head__center">
+          <span data-cal-season-icon><Icon name="flower" scale={2} /></span>
+          <h2 class="cal-head__title" data-cal-title>—</h2>
+        </div>
+        <div class="cal-head__actions">
+          <button class="sv-btn" type="button" data-cal-today>本月</button>
+          <button class="sv-btn sv-btn--icon" type="button" data-cal-next aria-label="下个月">
+            <Icon name="arrow-right" scale={2} />
+          </button>
+        </div>
+      </div>
+
+      <div class="cal-weekdays" aria-hidden="true">
+        <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+      </div>
+      <div class="cal-grid" data-cal-grid></div>
+      <div class="cal-detail" data-cal-detail hidden></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="sv-panel">
+        <h2 class="sv-panel__title"><Icon name="star" scale={2} /> 即将到来 <small>含自动百日/周年</small></h2>
+        <ul class="mile-list" data-upcoming-list>
+          <li class="loading"><Icon name="clock" scale={2} /> 计算中…</li>
+        </ul>
+      </section>
+
+      <section class="sv-panel">
+        <h2 class="sv-panel__title"><Icon name="heart" scale={2} /> 所有纪念日 <small data-all-count></small></h2>
+        <ul class="mile-list" data-all-list>
+          <li class="loading"><Icon name="heart" scale={2} /> 加载中…</li>
+        </ul>
+      </section>
+    </div>
+  </div>
 </BaseLayout>
+
+<script>
+  import { SITE_CONFIG } from '@/config/site';
+  import { loadAnniversaries } from '@/lib/data';
+  import { SEASON_ICON, type IconName } from '@/lib/icons';
+  import {
+    autoMilestones,
+    diffDays,
+    formatDate,
+    formatValleyDate,
+    nextOccurrence,
+    parseDate,
+    seasonName,
+    seasonOf,
+    startOfToday,
+    type Milestone,
+  } from '@/lib/love-time';
+  import { emptyState, errorState, esc, icon, showSourceNotice } from '@/lib/ui';
+  import type { Anniversary } from '@/types/love';
+
+  const { startDate } = SITE_CONFIG;
+  const today = startOfToday();
+
+  const bannerEl = document.querySelector<HTMLElement>('[data-next-banner]')!;
+  const titleEl = document.querySelector<HTMLElement>('[data-cal-title]')!;
+  const seasonIconEl = document.querySelector<HTMLElement>('[data-cal-season-icon]')!;
+  const gridEl = document.querySelector<HTMLElement>('[data-cal-grid]')!;
+  const detailEl = document.querySelector<HTMLElement>('[data-cal-detail]')!;
+  const upcomingEl = document.querySelector<HTMLElement>('[data-upcoming-list]')!;
+  const allListEl = document.querySelector<HTMLElement>('[data-all-list]')!;
+  const allCountEl = document.querySelector<HTMLElement>('[data-all-count]')!;
+
+  let anniversaries: Anniversary[] = [];
+  let milestones: Milestone[] = [];
+  let viewYear = today.getFullYear();
+  let viewMonth = today.getMonth();
+
+  function iconFor(title: string, kind: 'custom' | 'auto'): IconName {
+    if (title.includes('生日')) return 'gift';
+    if (title.includes('结婚') || title.includes('求婚')) return 'ring';
+    if (kind === 'auto') return 'star';
+    return 'heart';
+  }
+
+  function eventsOnDate(year: number, month: number, day: number): { title: string; icon: IconName; note?: string; tag: string }[] {
+    const out: { title: string; icon: IconName; note?: string; tag: string }[] = [];
+    for (const a of anniversaries) {
+      const d = parseDate(a.date);
+      const match = a.recurring
+        ? d.getMonth() === month && d.getDate() === day
+        : d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
+      if (match) {
+        const yrs = a.recurring ? year - d.getFullYear() : 0;
+        out.push({
+          title: a.title,
+          icon: iconFor(a.title, 'custom'),
+          note: a.note,
+          tag: a.recurring && yrs > 0 ? `第 ${yrs} 周年` : a.recurring ? '每年纪念' : '特别日程',
+        });
+      }
+    }
+    for (const m of milestones) {
+      if (m.kind !== 'auto') continue;
+      if (m.date.getFullYear() === year && m.date.getMonth() === month && m.date.getDate() === day) {
+        out.push({
+          title: m.title,
+          icon: 'star',
+          tag: '里程碑',
+        });
+      }
+    }
+    return out;
+  }
+
+  function renderCalendar() {
+    const first = new Date(viewYear, viewMonth, 1);
+    const season = seasonOf(first);
+    titleEl.textContent = `${viewYear}年 ${viewMonth + 1}月 · ${seasonName(season)}季`;
+    seasonIconEl.innerHTML = icon(SEASON_ICON[season], 2);
+
+    const startWeekday = first.getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const cells: string[] = [];
+
+    for (let i = 0; i < startWeekday; i += 1) {
+      cells.push('<div class="cal-cell cal-cell--empty" aria-hidden="true"></div>');
+    }
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const isToday =
+        viewYear === today.getFullYear() && viewMonth === today.getMonth() && day === today.getDate();
+      const evs = eventsOnDate(viewYear, viewMonth, day);
+      const cls = ['cal-cell', isToday ? 'is-today' : '', evs.length ? 'has-event' : '']
+        .filter(Boolean)
+        .join(' ');
+      cells.push(
+        `<button class="${cls}" type="button" data-cal-day="${day}" aria-label="${viewMonth + 1}月${day}日${
+          evs.length ? `：${evs.map((e) => e.title).join('、')}` : ''
+        }">
+          <span class="cal-cell__num">${day}</span>
+          ${
+            evs.length
+              ? `<span class="cal-cell__icons">${evs
+                  .slice(0, 2)
+                  .map((e) => icon(e.icon, 2))
+                  .join('')}</span>`
+              : ''
+          }
+        </button>`
+      );
+    }
+
+    gridEl.innerHTML = cells.join('');
+    detailEl.hidden = true;
+
+    gridEl.querySelectorAll<HTMLButtonElement>('[data-cal-day]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        gridEl.querySelectorAll('.is-selected').forEach((el) => el.classList.remove('is-selected'));
+        btn.classList.add('is-selected');
+        const day = Number(btn.dataset.calDay);
+        const evs = eventsOnDate(viewYear, viewMonth, day);
+        const dateObj = new Date(viewYear, viewMonth, day);
+        const left = diffDays(today, dateObj);
+        const rel = left === 0 ? '今天' : left > 0 ? `${left} 天后` : `${Math.abs(left)} 天前`;
+
+        detailEl.hidden = false;
+        detailEl.innerHTML = `<div class="cal-detail__head">
+            <strong>${viewYear}年${viewMonth + 1}月${day}日</strong>
+            <span class="sv-chip sv-chip--wood">${rel}</span>
+          </div>
+          ${
+            evs.length
+              ? `<ul class="cal-detail__list">${evs
+                  .map(
+                    (e) => `<li>${icon(e.icon, 2)}<div><strong>${esc(e.title)}</strong>${
+                      e.note ? `<p>${esc(e.note)}</p>` : ''
+                    }</div><span class="sv-chip">${esc(e.tag)}</span></li>`
+                  )
+                  .join('')}</ul>`
+              : '<p class="cal-detail__empty">这一天平平淡淡，但和你在一起也是好日子。</p>'
+          }`;
+      });
+    });
+  }
+
+  function renderLists() {
+    const list: Milestone[] = [...autoMilestones(startDate, today)];
+    for (const a of anniversaries) {
+      const next = nextOccurrence(a.date, a.recurring, today);
+      if (!next) continue;
+      const years = a.recurring ? next.getFullYear() - parseDate(a.date).getFullYear() : undefined;
+      list.push({
+        id: a.id,
+        title: a.title,
+        date: next,
+        daysLeft: diffDays(today, next),
+        kind: 'custom',
+        note: a.note,
+        years,
+      });
+    }
+    list.sort((a, b) => a.daysLeft - b.daysLeft);
+    const seen = new Set<string>();
+    milestones = list.filter((m) => {
+      const k = `${m.title}-${m.date.toDateString()}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+
+    // 顶部倒计时横幅
+    const first = milestones[0];
+    if (first) {
+      bannerEl.innerHTML = `<div class="next-banner__inner">
+        <div class="next-banner__icon">${icon(iconFor(first.title, first.kind), 4)}</div>
+        <div class="next-banner__info">
+          <span class="next-banner__eyebrow">下一个重要日子</span>
+          <h2>${esc(first.title)}</h2>
+          <p>${esc(formatDate(first.date))}（${esc(formatValleyDate(first.date))}）${
+            first.note ? ` · ${esc(first.note)}` : ''
+          }</p>
+        </div>
+        <div class="next-banner__count">
+          ${
+            first.daysLeft === 0
+              ? '<span class="next-banner__today">就是今天！</span>'
+              : `<span>还有</span><span class="digits">${String(first.daysLeft)
+                  .split('')
+                  .map((d) => `<b>${d}</b>`)
+                  .join('')}</span><span>天</span>`
+          }
+        </div>
+      </div>`;
+    } else {
+      bannerEl.innerHTML = emptyState('日历上还没有即将到来的纪念日', 'calendar');
+    }
+
+    // 即将到来
+    upcomingEl.innerHTML = milestones.length
+      ? milestones
+          .slice(0, 8)
+          .map(
+            (m) => `<li class="mile-item${m.daysLeft === 0 ? ' is-today' : ''}">
+              ${icon(iconFor(m.title, m.kind), 2)}
+              <div>
+                <strong>${esc(m.title)}</strong>
+                <span>${esc(formatDate(m.date))} · ${esc(formatValleyDate(m.date))}</span>
+              </div>
+              <em class="mile-item__left">${m.daysLeft === 0 ? '今天！' : `<b>${m.daysLeft}</b> 天`}</em>
+            </li>`
+          )
+          .join('')
+      : `<li>${emptyState('暂无即将到来的节点', 'star')}</li>`;
+
+    // 所有自定义纪念日
+    allCountEl.textContent = `${anniversaries.length} 个`;
+    allListEl.innerHTML = anniversaries.length
+      ? anniversaries
+          .map(
+            (a) => `<li class="mile-item">
+              ${icon(iconFor(a.title, 'custom'), 2)}
+              <div>
+                <strong>${esc(a.title)}</strong>
+                <span>${esc(formatDate(a.date))}${a.note ? ` · ${esc(a.note)}` : ''}</span>
+              </div>
+              <span class="sv-chip ${a.recurring ? 'sv-chip--red' : 'sv-chip--wood'}">${
+                a.recurring ? '每年' : '单次'
+              }</span>
+            </li>`
+          )
+          .join('')
+      : `<li>${emptyState('还没有添加纪念日', 'heart')}</li>`;
+  }
+
+  document.querySelector('[data-cal-prev]')?.addEventListener('click', () => {
+    viewMonth -= 1;
+    if (viewMonth < 0) {
+      viewMonth = 11;
+      viewYear -= 1;
+    }
+    renderCalendar();
+  });
+
+  document.querySelector('[data-cal-next]')?.addEventListener('click', () => {
+    viewMonth += 1;
+    if (viewMonth > 11) {
+      viewMonth = 0;
+      viewYear += 1;
+    }
+    renderCalendar();
+  });
+
+  document.querySelector('[data-cal-today]')?.addEventListener('click', () => {
+    viewYear = today.getFullYear();
+    viewMonth = today.getMonth();
+    renderCalendar();
+  });
+
+  async function init() {
+    const { items, source, error } = await loadAnniversaries();
+    showSourceNotice(source);
+    if (source === 'error') {
+      bannerEl.innerHTML = errorState(error);
+      upcomingEl.innerHTML = '';
+      allListEl.innerHTML = '';
+      renderCalendar();
+      return;
+    }
+    anniversaries = items;
+    renderLists();
+    renderCalendar();
+  }
+
+  init();
+</script>
+
+<style is:global>
+  .next-banner__inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .next-banner__icon {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    background: var(--paper-2);
+    border: 4px solid var(--wood-lo);
+  }
+
+  .next-banner__info {
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .next-banner__eyebrow {
+    display: inline-block;
+    padding: 0 8px;
+    font-size: 12px;
+    color: #fff3d0;
+    background: var(--red);
+    border: 2px solid var(--outline);
+  }
+
+  .next-banner__info h2 {
+    margin: 6px 0 4px;
+    font-size: 28px;
+    font-weight: normal;
+    line-height: 1.2;
+  }
+
+  .next-banner__info p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+
+  .next-banner__count {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+  }
+
+  .next-banner__count .digits b {
+    min-width: 26px;
+    height: 36px;
+    font-size: 26px;
+  }
+
+  .next-banner__today {
+    font-size: 22px;
+    color: var(--red);
+  }
+
+  /* 鹈鹕镇月历 */
+  .cal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .cal-head__center {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .cal-head__title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: normal;
+  }
+
+  .cal-head__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    margin-bottom: 6px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--wood-deep);
+  }
+
+  .cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+  }
+
+  .cal-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 66px;
+    padding: 4px 6px;
+    cursor: pointer;
+    text-align: left;
+    background: #fff5d9;
+    border: 3px solid var(--wood-lo);
+    box-shadow: inset 2px 2px 0 #fffdf4;
+  }
+
+  .cal-cell:hover {
+    background: #ffe9b8;
+  }
+
+  .cal-cell--empty {
+    cursor: default;
+    background: rgba(147, 68, 26, 0.12);
+    border-color: rgba(147, 68, 26, 0.25);
+    box-shadow: none;
+  }
+
+  .cal-cell__num {
+    font-size: 13px;
+    line-height: 1;
+    color: var(--ink-soft);
+  }
+
+  .cal-cell__icons {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    align-self: center;
+  }
+
+  .cal-cell.is-today {
+    background: #fff1a8;
+    border-color: var(--red);
+    box-shadow: inset 0 0 0 2px var(--gold);
+  }
+
+  .cal-cell.is-today .cal-cell__num {
+    color: var(--red);
+  }
+
+  .cal-cell.has-event {
+    background: #ffe7dc;
+  }
+
+  .cal-cell.is-selected {
+    outline: 3px solid var(--outline);
+    outline-offset: -3px;
+  }
+
+  .cal-detail {
+    margin-top: 14px;
+    padding: 12px 14px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+  }
+
+  .cal-detail__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .cal-detail__head strong {
+    font-weight: normal;
+    font-size: 18px;
+  }
+
+  .cal-detail__list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cal-detail__list li {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: #fff6dc;
+    border: 2px solid var(--paper-line);
+  }
+
+  .cal-detail__list strong {
+    font-weight: normal;
+    display: block;
+  }
+
+  .cal-detail__list p {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .cal-detail__empty {
+    margin: 0;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+
+  /* 列表 */
+  .mile-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mile-item {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--paper-2);
+    border: 3px solid var(--paper-3);
+  }
+
+  .mile-item.is-today {
+    background: #ffe0d6;
+    border-color: var(--red);
+  }
+
+  .mile-item strong {
+    display: block;
+    font-weight: normal;
+    font-size: 17px;
+  }
+
+  .mile-item span {
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .mile-item__left {
+    font-style: normal;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .mile-item__left b {
+    font-weight: normal;
+    font-size: 20px;
+    color: var(--red);
+  }
+
+  @media (max-width: 560px) {
+    .cal-cell {
+      min-height: 52px;
+      padding: 3px 4px;
+    }
+    .cal-cell__icons .px-icon {
+      width: 18px;
+      height: auto;
+    }
+  }
+</style>

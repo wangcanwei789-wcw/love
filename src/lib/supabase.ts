@@ -1,6 +1,7 @@
 import { createClient, type AuthChangeEvent, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
-import type { Database } from '@/types/database';
-import type { CoupleMember } from '@/types/love';
+import { defaultCharacterProfiles, parseAvatarConfig } from '@/lib/character-presets';
+import type { Database, Json } from '@/types/database';
+import type { CharacterAppearance, CharacterProfile, CharacterSlot, CoupleMember } from '@/types/love';
 
 export const PHOTO_BUCKET = 'love-photos';
 
@@ -43,6 +44,10 @@ export function getSupabaseClient(): TypedSupabaseClient {
   return cachedClient;
 }
 
+function normalizeSlot(raw: string | null | undefined): CharacterSlot {
+  return raw === 'p2' ? 'p2' : 'p1';
+}
+
 // --- Auth helpers (couple login & whitelist check) ---
 
 export async function signInWithPassword(email: string, password: string) {
@@ -72,15 +77,77 @@ export async function getCoupleMemberProfile(): Promise<CoupleMember | null> {
   const client = getSupabaseClient();
   const { data, error } = await client
     .from('couple_members')
-    .select('user_id, display_name, created_at')
+    .select('user_id, character_slot, display_name, avatar_config, created_at, updated_at')
     .eq('user_id', user.id)
     .maybeSingle();
 
   if (error || !data) return null;
+  const slot = normalizeSlot(data.character_slot);
   return {
     userId: data.user_id,
+    slot,
     displayName: data.display_name,
+    avatar: parseAvatarConfig(data.avatar_config, slot),
     createdAt: data.created_at,
+    updatedAt: data.updated_at,
+  };
+}
+
+export async function listCharacterProfiles(): Promise<Record<CharacterSlot, CharacterProfile>> {
+  const fallback = defaultCharacterProfiles();
+  if (!isSupabaseConfigured()) return fallback;
+
+  try {
+    const client = getSupabaseClient();
+    const { data, error } = await client
+      .from('character_profiles')
+      .select('character_slot, display_name, avatar_config, updated_at');
+
+    if (error || !data) return fallback;
+
+    for (const row of data) {
+      const slot = normalizeSlot(row.character_slot);
+      fallback[slot] = {
+        slot,
+        displayName: row.display_name || fallback[slot].displayName,
+        avatar: parseAvatarConfig(row.avatar_config, slot),
+        updatedAt: row.updated_at,
+      };
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function updateMyCoupleProfile(patch: {
+  displayName?: string;
+  avatar?: CharacterAppearance;
+}): Promise<CoupleMember> {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('尚未登录，无法保存个人资料');
+
+  const client = getSupabaseClient();
+  const payload: Database['public']['Tables']['couple_members']['Update'] = {};
+  if (patch.displayName !== undefined) payload.display_name = patch.displayName.trim();
+  if (patch.avatar !== undefined) payload.avatar_config = patch.avatar as unknown as NonNullable<Json>;
+
+  const { data, error } = await client
+    .from('couple_members')
+    .update(payload)
+    .eq('user_id', user.id)
+    .select('user_id, character_slot, display_name, avatar_config, created_at, updated_at')
+    .single();
+
+  if (error) throw error;
+  const slot = normalizeSlot(data.character_slot);
+  return {
+    userId: data.user_id,
+    slot,
+    displayName: data.display_name,
+    avatar: parseAvatarConfig(data.avatar_config, slot),
+    createdAt: data.created_at,
+    updatedAt: data.updated_at,
   };
 }
 

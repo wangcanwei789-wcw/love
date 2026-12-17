@@ -1,0 +1,1831 @@
+/**
+ * 地图内弹出的星露谷功能面板（双人可操作完整版）：
+ *  - 未登录访客：纯净只读浏览 + 随时点击登录
+ *  - 白名单恋人登录后：解锁 5 大模块增删改、相册上传、农舍改名与角色外观定制、伴侣互动对话框
+ */
+import { SITE_CONFIG, withBase } from '@/config/site';
+import { getAuthState, openAuthModal, saveMyProfile } from '@/lib/auth';
+import {
+  getHatPreset,
+  getPantsPreset,
+  getShirtPreset,
+  HAIR_COLORS,
+  HAIR_PRESETS,
+  HAT_PRESETS,
+  otherSlot,
+  PANTS_COLORS,
+  PANTS_PRESETS,
+  SHIRT_PRESETS,
+} from '@/lib/character-presets';
+import { tryLoadSdvAssets, type SdvAssets } from '@/lib/map/sdv/loader';
+import { drawSdvFarmer } from '@/lib/map/sdv/renderer';
+import type { Direction } from '@/lib/map/engine';
+import {
+  isDemoMode,
+  loadAnniversaries,
+  loadDiary,
+  loadPhotos,
+  loadTimeline,
+  loadWishlist,
+  type DataSource,
+} from '@/lib/data';
+import { iconSvg, moodIcon, SEASON_ICON, type IconName } from '@/lib/icons';
+import {
+  autoMilestones,
+  breakdown,
+  dayNumber,
+  diffDays,
+  formatDate,
+  formatValleyDate,
+  nextOccurrence,
+  parseDate,
+  seasonName,
+  seasonOf,
+  startOfToday,
+  type Milestone,
+} from '@/lib/love-time';
+import { uploadPhotoFile } from '@/lib/supabase';
+import { emptyState, esc, icon, openModal, paragraphs, showSourceNotice } from '@/lib/ui';
+import { dataProvider } from '@/services';
+import type {
+  Anniversary,
+  CharacterAppearance,
+  CharacterProfile,
+  DiaryEntry,
+  PhotoItem,
+  TimelineEvent,
+  WishlistItem,
+} from '@/types/love';
+import type { Landmark } from '@/lib/map/world';
+
+export interface FarmDataCache {
+  source: DataSource;
+  timeline: TimelineEvent[];
+  diary: DiaryEntry[];
+  photos: PhotoItem[];
+  anniversaries: Anniversary[];
+  wishlist: WishlistItem[];
+}
+
+export interface PanelHooks {
+  onCelebrate: () => void;
+  onProfileSaved?: () => void;
+  onPreviewAvatar?: (avatar: CharacterAppearance | null) => void;
+  onPanelOpenChange?: (label: string | null) => void;
+  isPartnerOnline?: () => boolean;
+}
+
+let cachePromise: Promise<FarmDataCache> | null = null;
+let cachedData: FarmDataCache | null = null;
+
+function todayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseTags(raw: string): string[] {
+  return raw
+    .split(/[,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function sortTimeline(list: TimelineEvent[]): TimelineEvent[] {
+  return [...list].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function sortDiary(list: DiaryEntry[]): DiaryEntry[] {
+  return [...list].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function sortPhotos(list: PhotoItem[]): PhotoItem[] {
+  return [...list].sort((a, b) => (b.takenAt ?? b.createdAt).localeCompare(a.takenAt ?? a.createdAt));
+}
+
+export function invalidateFarmDataCache(): void {
+  cachePromise = null;
+  cachedData = null;
+}
+
+export async function loadAllFarmData(): Promise<FarmDataCache> {
+  if (cachedData) return cachedData;
+  if (!cachePromise) {
+    cachePromise = Promise.all([
+      loadTimeline(),
+      loadDiary(),
+      loadPhotos(),
+      loadAnniversaries(),
+      loadWishlist(),
+    ]).then(([tl, di, ph, an, wi]) => {
+      showSourceNotice(tl.source);
+      cachedData = {
+        source: tl.source,
+        timeline: sortTimeline(tl.items),
+        diary: sortDiary(di.items),
+        photos: sortPhotos(ph.items),
+        anniversaries: [...an.items],
+        wishlist: wi.items.map((x) => ({ ...x })),
+      };
+      return cachedData;
+    });
+  }
+  return cachePromise;
+}
+
+function panelHeader(
+  title: string,
+  iconName: IconName,
+  opts: { route?: string; actionHtml?: string } = {}
+): string {
+  return `<div class="mp-head">
+    <div class="mp-head__title">${icon(iconName, 2)}<h2>${esc(title)}</h2></div>
+    <div class="mp-head__actions">
+      ${opts.actionHtml ?? ''}
+      ${opts.route && opts.route !== '/' ? `<a class="sv-btn mp-head__link" href="${withBase(opts.route)}">全屏页面 ↗</a>` : ''}
+    </div>
+  </div>`;
+}
+
+function bindDialogLifecycle(dialog: HTMLDialogElement, label: string, hooks: PanelHooks) {
+  hooks.onPanelOpenChange?.(label);
+  dialog.addEventListener(
+    'close',
+    () => {
+      hooks.onPanelOpenChange?.(null);
+    },
+    { once: true }
+  );
+}
+
+/* ==========================================================================
+   0. 伴侣互动对话框（靠近第二个人物按 E 或点击对方触发）
+   ========================================================================== */
+
+let dialogueIdx = 0;
+
+export async function openPartnerDialogue(partner: CharacterProfile, hooks: PanelHooks) {
+  const data = await loadAllFarmData();
+  const st = getAuthState();
+  const partnerOnline = hooks.isPartnerOnline?.() ?? false;
+  const partnerDiaries = data.diary.filter((d) => d.author === partner.displayName);
+  const lines = [
+    ...SITE_CONFIG.dialogues,
+    ...(partnerDiaries[0] ? [`我最近写了一封信《${partnerDiaries[0].title}》，记得去书香花园拆开看哦～`] : []),
+  ];
+
+  const dialog = openModal('', { wide: false });
+  bindDialogLifecycle(dialog, `和 ${partner.displayName} 聊天`, hooks);
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const line = lines[dialogueIdx % lines.length]!;
+    const myName = st.profiles[st.activeSlot].displayName;
+    host.innerHTML = `<div class="mp-head">
+        <div class="mp-head__title">
+          ${icon('heart', 2)}
+          <h2>${esc(partner.displayName)}</h2>
+          ${partnerOnline ? `<span class="sv-online-badge"><span class="sv-online-dot"></span>实时在线中</span>` : `<span class="sv-chip sv-chip--wood">农场陪伴中</span>`}
+        </div>
+      </div>
+      <div class="sdv-dlg__text-col">
+        <p class="sdv-dlg__text">「${esc(line)}」</p>
+        <p class="sv-auth-hint">—— ${esc(partner.displayName)} 对 ${esc(myName)} 说</p>
+        <div class="sdv-dlg__actions">
+          <button class="sv-btn" type="button" data-next-line>再说一句</button>
+          <button class="sv-btn" type="button" data-send-heart>${icon('heart', 1)} 释放小心心</button>
+          <button class="sv-btn sv-btn--primary" type="button" data-write-partner>${icon('letter', 1)} 给 TA 写信</button>
+        </div>
+      </div>`;
+
+    host.querySelector('[data-next-line]')?.addEventListener('click', () => {
+      dialogueIdx += 1;
+      render();
+    });
+    host.querySelector('[data-send-heart]')?.addEventListener('click', () => {
+      hooks.onCelebrate();
+    });
+    host.querySelector('[data-write-partner]')?.addEventListener('click', () => {
+      openDiaryPanel(data, hooks, { startCompose: st.canEdit });
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   1. 温馨农舍 · 恋爱天数 & 好感度 & 我的角色装扮
+   ========================================================================== */
+
+function openHomePanel(data: FarmDataCache, hooks: PanelHooks, opts: { openCustomizer?: boolean } = {}) {
+  const { startDate, farmName } = SITE_CONFIG;
+  let showCustomizer = Boolean(opts.openCustomizer);
+  let draftName = getAuthState().member?.displayName ?? '';
+  let draftAvatar: CharacterAppearance | null = getAuthState().member
+    ? { ...getAuthState().member!.avatar }
+    : null;
+  let previewDirIdx = 0;
+  const PREVIEW_DIRS: Direction[] = ['down', 'right', 'up', 'left'];
+  const PREVIEW_DIR_LABELS = ['正面', '右侧', '背面', '左侧'];
+  let sdvAssetsCache: SdvAssets | null = null;
+  let notice = '';
+  let errorMsg = '';
+
+  const dialog = openModal('', { wide: true });
+  bindDialogLifecycle(dialog, '温馨农舍', hooks);
+
+  let timer: number | undefined;
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (timer) window.clearInterval(timer);
+      hooks.onPreviewAvatar?.(null);
+    },
+    { once: true }
+  );
+
+  void tryLoadSdvAssets().then((assets) => {
+    sdvAssetsCache = assets;
+    if (dialog.open && showCustomizer) {
+      paintPreviewAndSprites();
+    }
+  });
+
+  function paintPreviewAndSprites() {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body');
+    if (!host || !draftAvatar) return;
+
+    // 1. 实时绘制 4× 放大像素人物预览
+    const previewCanvas = host.querySelector<HTMLCanvasElement>('[data-avatar-preview]');
+    if (previewCanvas) {
+      const pctx = previewCanvas.getContext('2d')!;
+      pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+      pctx.imageSmoothingEnabled = false;
+      if (sdvAssetsCache) {
+        pctx.save();
+        pctx.scale(3.5, 3.5);
+        drawSdvFarmer(
+          pctx,
+          sdvAssetsCache,
+          previewCanvas.width / 7,
+          previewCanvas.height / 3.5 - 4,
+          PREVIEW_DIRS[previewDirIdx]!,
+          0,
+          false,
+          draftAvatar
+        );
+        pctx.restore();
+      } else {
+        // LPC 回退简易色卡预览
+        const shirt = getShirtPreset(draftAvatar.shirtId);
+        pctx.fillStyle = draftAvatar.hairColor;
+        pctx.fillRect(30, 20, 28, 16);
+        pctx.fillStyle = '#f4c7a4';
+        pctx.fillRect(32, 34, 24, 20);
+        pctx.fillStyle = shirt.swatch;
+        pctx.fillRect(28, 54, 32, 28);
+        pctx.fillStyle = draftAvatar.pantsColor;
+        pctx.fillRect(30, 82, 28, 28);
+      }
+    }
+
+    // 更新当前穿搭文字摘要
+    const summaryEl = host.querySelector<HTMLElement>('[data-avatar-summary]');
+    if (summaryEl) {
+      const shirtLbl = getShirtPreset(draftAvatar.shirtId).label;
+      const pantsLbl = getPantsPreset(draftAvatar.pantsStyle ?? 0).label;
+      const hatLbl = getHatPreset(draftAvatar.hatId ?? 0).label;
+      summaryEl.textContent = `${shirtLbl} · ${pantsLbl}${hatLbl !== '不戴帽子' ? ` · ${hatLbl}` : ''}`;
+    }
+
+    // 2. 在上衣与头饰按钮上绘制真实像素小图标（所见即所得！）
+    if (sdvAssetsCache) {
+      const shirtsImg = sdvAssetsCache.images.shirts;
+      host.querySelectorAll<HTMLCanvasElement>('canvas[data-shirt-sprite]').forEach((cv) => {
+        const idx = Number(cv.dataset.shirtSprite);
+        if (!Number.isFinite(idx)) return;
+        const g = cv.getContext('2d')!;
+        g.clearRect(0, 0, cv.width, cv.height);
+        g.imageSmoothingEnabled = false;
+        const sx = (idx % 16) * 8;
+        const sy = Math.floor(idx / 16) * 32;
+        g.drawImage(shirtsImg, sx, sy, 8, 8, 2, 2, cv.width - 4, cv.height - 4);
+      });
+
+      const hatsImg = sdvAssetsCache.images.hats;
+      if (hatsImg) {
+        host.querySelectorAll<HTMLCanvasElement>('canvas[data-hat-sprite]').forEach((cv) => {
+          const idx = Number(cv.dataset.hatSprite);
+          if (!Number.isFinite(idx) || idx < 0) return;
+          const g = cv.getContext('2d')!;
+          g.clearRect(0, 0, cv.width, cv.height);
+          g.imageSmoothingEnabled = false;
+          const sx = (idx % 12) * 20;
+          const sy = Math.floor(idx / 12) * 80;
+          g.drawImage(hatsImg, sx, sy, 20, 20, 0, 0, cv.width, cv.height);
+        });
+      }
+    }
+  }
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const st = getAuthState();
+    const p1 = st.profiles.p1;
+    const p2 = st.profiles.p2;
+    const partnerOnline = hooks.isPartnerOnline?.() ?? false;
+
+    const now = new Date();
+    const n = Math.max(0, dayNumber(startDate, now));
+    const b = breakdown(startDate, now);
+    const parts = [b.years && `${b.years} 年`, b.months && `${b.months} 个月`, `${b.days} 天`].filter(Boolean);
+
+    const today = startOfToday(now);
+    const years = Math.max(0, diffDays(parseDate(startDate), today)) / 365.25;
+    let heartsHtml = '';
+    for (let i = 0; i < 10; i += 1) {
+      const fill = Math.max(0, Math.min(1, years - i));
+      heartsHtml += `<span class="heart-slot" title="第 ${i + 1} 年">${iconSvg('heart-empty', { scale: 3 })}<span class="heart-fill" style="width:${(
+        fill * 100
+      ).toFixed(1)}%">${iconSvg('heart', { scale: 3 })}</span></span>`;
+    }
+    const fullHearts = Math.min(10, Math.floor(years));
+    const nextAnniv = nextOccurrence(startDate, true, today);
+    const nextLeft = nextAnniv ? diffDays(today, nextAnniv) : 0;
+    const doneWish = data.wishlist.filter((w) => w.completed).length;
+
+    if (st.member && !draftAvatar) {
+      draftName = st.member.displayName;
+      draftAvatar = { ...st.member.avatar };
+    }
+
+    const myCardHtml = st.canEdit && st.member && draftAvatar
+      ? `<div class="mp-box">
+          <div class="mp-box__head">
+            <span>${icon('star', 1)} 我的角色：<b>${esc(st.member.displayName)}</b>（${st.member.slot === 'p1' ? '角色 1' : '角色 2'}）</span>
+            <button class="sv-btn sv-btn--sm" type="button" data-toggle-customizer>
+              ${showCustomizer ? '收起装扮' : '装扮 / 改名'}
+            </button>
+          </div>
+          ${
+            partnerOnline
+              ? `<p class="mp-home__hint"><span class="sv-online-badge"><span class="sv-online-dot"></span>${esc(st.profiles[otherSlot(st.member.slot)].displayName)} 正在农场里同时在线</span></p>`
+              : `<p class="mp-home__hint">对方登录后也会自动操控专属角色，两人可随时写日记、传照片、实时同屏逛农场。</p>`
+          }
+          ${notice ? `<div class="mp-toast" style="margin-top:8px">${esc(notice)}</div>` : ''}
+          ${errorMsg ? `<div class="sv-auth-err" style="margin-top:8px">${esc(errorMsg)}</div>` : ''}
+          ${
+            showCustomizer
+              ? `<form class="sv-form" style="margin-top:12px" data-profile-form>
+                  <div class="sv-wardrobe-top">
+                    <div class="sv-wardrobe-preview">
+                      <canvas class="sv-wardrobe-preview__canvas" width="88" height="128" data-avatar-preview></canvas>
+                      <div class="sv-wardrobe-preview__meta">
+                        <strong data-avatar-summary>实时穿搭预览</strong>
+                        <button class="sv-btn sv-btn--sm" type="button" data-rotate-preview>↺ 换角度（${PREVIEW_DIR_LABELS[previewDirIdx]}）</button>
+                      </div>
+                    </div>
+                    <div class="sv-wardrobe-basics">
+                      <label class="sv-field">
+                        <span>我的昵称</span>
+                        <input type="text" name="displayName" maxlength="20" required value="${esc(draftName)}" />
+                      </label>
+                      <div class="sv-field">
+                        <span>人物体型</span>
+                        <div class="sv-swatch-row">
+                          <button class="sv-swatch" type="button" data-body="male" aria-pressed="${draftAvatar.body === 'male'}">男款农夫</button>
+                          <button class="sv-swatch" type="button" data-body="female" aria-pressed="${draftAvatar.body === 'female'}">女款农夫</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="sv-field">
+                    <span>上衣款式（共 ${SHIRT_PRESETS.length} 款 · 点击即时换装）</span>
+                    <div class="sv-swatch-row sv-swatch-row--scroll">
+                      ${SHIRT_PRESETS.map(
+                        (s) => `<button class="sv-swatch" type="button" data-shirt-id="${s.id}" aria-pressed="${draftAvatar!.shirtId === s.id}"><canvas class="sv-swatch__sprite" width="20" height="20" data-shirt-sprite="${s.shirtIndex}" style="background:${s.swatch}22"></canvas>${esc(s.label)}</button>`
+                      ).join('')}
+                    </div>
+                  </div>
+
+                  <div class="sv-field">
+                    <span>下装款式（长裤 / 短裤 / 长裙 / 百褶裙）</span>
+                    <div class="sv-swatch-row">
+                      ${PANTS_PRESETS.map(
+                        (p) => `<button class="sv-swatch" type="button" data-pants-style="${p.id}" aria-pressed="${(draftAvatar!.pantsStyle ?? 0) === p.id}">${esc(p.label)}</button>`
+                      ).join('')}
+                    </div>
+                  </div>
+
+                  <div class="sv-field">
+                    <span>下装配色</span>
+                    <div class="sv-swatch-row">
+                      ${PANTS_COLORS.map(
+                        (p) => `<button class="sv-swatch" type="button" data-pants-color="${p.value}" aria-pressed="${draftAvatar!.pantsColor === p.value}"><span class="sv-swatch__dot" style="background:${p.value}"></span>${esc(p.label)}</button>`
+                      ).join('')}
+                    </div>
+                  </div>
+
+                  <div class="sv-field">
+                    <span>帽子 / 头饰（共 ${HAT_PRESETS.length} 款）</span>
+                    <div class="sv-swatch-row sv-swatch-row--scroll">
+                      ${HAT_PRESETS.map(
+                        (h) => `<button class="sv-swatch" type="button" data-hat-id="${h.id}" aria-pressed="${(draftAvatar!.hatId ?? 0) === h.id}">${h.hatIndex >= 0 ? `<canvas class="sv-swatch__sprite" width="20" height="20" data-hat-sprite="${h.hatIndex}"></canvas>` : ''}${esc(h.label)}</button>`
+                      ).join('')}
+                    </div>
+                  </div>
+
+                  <div class="sv-field">
+                    <span>发型样式（共 ${HAIR_PRESETS.length} 款）</span>
+                    <div class="sv-swatch-row">
+                      ${HAIR_PRESETS.map(
+                        (h) => `<button class="sv-swatch" type="button" data-hair-style="${h.id}" aria-pressed="${draftAvatar!.hairStyle === h.id}">${esc(h.label)}</button>`
+                      ).join('')}
+                    </div>
+                  </div>
+
+                  <div class="sv-field">
+                    <span>发色</span>
+                    <div class="sv-swatch-row">
+                      ${HAIR_COLORS.map(
+                        (c) => `<button class="sv-swatch" type="button" data-hair-color="${c.value}" aria-pressed="${draftAvatar!.hairColor === c.value}"><span class="sv-swatch__dot" style="background:${c.value}"></span>${esc(c.label)}</button>`
+                      ).join('')}
+                    </div>
+                  </div>
+
+                  <div class="sv-auth-actions">
+                    <button class="sv-btn sv-btn--primary" type="submit" data-save-profile>保存昵称与装扮</button>
+                  </div>
+                </form>`
+              : ''
+          }
+        </div>`
+      : `<div class="mp-box">
+          <div class="mp-box__head">
+            <span>${icon('heart', 1)} 恋人通行证</span>
+            <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-home-login>登录我的账号</button>
+          </div>
+          <p class="mp-home__hint">登录后自动切换操控你或 TA 的角色，并解锁写日记、上传照片、记录时间线与角色换装。</p>
+        </div>`;
+
+    host.innerHTML = `${panelHeader(`${farmName} · 温馨农舍`, 'house')}
+      <div class="mp-home">
+        <div class="mp-home__couple">
+          <span>${esc(p1.displayName)}</span> ${icon('heart', 2)} <span>${esc(p2.displayName)}</span>
+        </div>
+        <p class="mp-home__lead">我们已经在一起</p>
+        <div class="home-counter__digits">${String(n)
+          .split('')
+          .map((d) => `<b>${d}</b>`)
+          .join('')}</div>
+        <p class="mp-home__break">也就是 ${esc(parts.join(' '))}</p>
+        <p class="mp-home__since">
+          ${icon('calendar', 1)} 从 ${esc(formatDate(startDate))} 开始 · 已经过了 <span data-mp-clock>--</span>
+        </p>
+
+        <div class="mp-box">
+          <div class="mp-box__head">
+            <span>${icon('heart', 1)} 伴侣好感度</span>
+            <small>${fullHearts >= 10 ? '满心啦！' : `${fullHearts} / 10 颗心`}</small>
+          </div>
+          <div class="hearts">${heartsHtml}</div>
+          <p class="mp-home__hint">
+            ${nextLeft === 0 ? '今天就是纪念日！又点亮了一颗心～' : `每一年点亮一颗心 · 距离下一颗心还有 <b>${nextLeft}</b> 天`}
+          </p>
+        </div>
+
+        ${myCardHtml}
+
+        <div class="mp-stats">
+          <span>${icon('sign', 1)} ${data.timeline.length} 个瞬间</span>
+          <span>${icon('letter', 1)} ${data.diary.length} 封信</span>
+          <span>${icon('frame', 1)} ${data.photos.length} 张照片</span>
+          <span>${icon('calendar', 1)} ${data.anniversaries.length} 个纪念日</span>
+          <span>${icon('scroll', 1)} 愿望 ${doneWish}/${data.wishlist.length}</span>
+        </div>
+      </div>`;
+
+    const clockEl = dialog.querySelector<HTMLElement>('[data-mp-clock]');
+    const updateClock = () => {
+      if (!clockEl) return;
+      const ms = Date.now() - parseDate(startDate).getTime();
+      const totalH = Math.floor(ms / 3_600_000);
+      const m = Math.floor((ms / 60_000) % 60);
+      const s = Math.floor((ms / 1000) % 60);
+      clockEl.textContent = `${totalH.toLocaleString()} 小时 ${String(m).padStart(2, '0')} 分 ${String(s).padStart(2, '0')} 秒`;
+    };
+    updateClock();
+    if (timer) window.clearInterval(timer);
+    timer = window.setInterval(updateClock, 1000);
+
+    host.querySelector('[data-home-login]')?.addEventListener('click', () => {
+      dialog.close();
+      openAuthModal({ onEditProfile: () => openHomePanel(data, hooks, { openCustomizer: true }) });
+    });
+
+    host.querySelector('[data-toggle-customizer]')?.addEventListener('click', () => {
+      showCustomizer = !showCustomizer;
+      notice = '';
+      errorMsg = '';
+      render();
+    });
+
+    const applyLiveAvatarUpdate = (groupSelector: string, activeBtn: HTMLButtonElement) => {
+      host.querySelectorAll<HTMLButtonElement>(groupSelector).forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === activeBtn));
+      });
+      paintPreviewAndSprites();
+      if (draftAvatar) hooks.onPreviewAvatar?.({ ...draftAvatar });
+    };
+
+    host.querySelector<HTMLButtonElement>('[data-rotate-preview]')?.addEventListener('click', (e) => {
+      previewDirIdx = (previewDirIdx + 1) % PREVIEW_DIRS.length;
+      (e.currentTarget as HTMLButtonElement).textContent = `↺ 换角度（${PREVIEW_DIR_LABELS[previewDirIdx]}）`;
+      paintPreviewAndSprites();
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-body]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.body = btn.dataset.body === 'male' ? 'male' : 'female';
+        applyLiveAvatarUpdate('[data-body]', btn);
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-hair-style]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.hairStyle = Number(btn.dataset.hairStyle) || 0;
+        applyLiveAvatarUpdate('[data-hair-style]', btn);
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-hair-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.hairColor = btn.dataset.hairColor || '#3a261c';
+        applyLiveAvatarUpdate('[data-hair-color]', btn);
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-shirt-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.shirtId = Number(btn.dataset.shirtId) || 0;
+        applyLiveAvatarUpdate('[data-shirt-id]', btn);
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-pants-style]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.pantsStyle = Number(btn.dataset.pantsStyle) || 0;
+        applyLiveAvatarUpdate('[data-pants-style]', btn);
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-pants-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.pantsColor = btn.dataset.pantsColor || '#3e6bb0';
+        applyLiveAvatarUpdate('[data-pants-color]', btn);
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-hat-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!draftAvatar) return;
+        draftAvatar.hatId = Number(btn.dataset.hatId) || 0;
+        applyLiveAvatarUpdate('[data-hat-id]', btn);
+      });
+    });
+
+    if (showCustomizer) {
+      paintPreviewAndSprites();
+    }
+
+    const nameInput = host.querySelector<HTMLInputElement>('input[name="displayName"]');
+    nameInput?.addEventListener('input', () => {
+      draftName = nameInput.value;
+    });
+
+    const form = host.querySelector<HTMLFormElement>('[data-profile-form]');
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!draftAvatar) return;
+      const saveBtn = form.querySelector<HTMLButtonElement>('[data-save-profile]');
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中…';
+      }
+      errorMsg = '';
+      try {
+        await saveMyProfile({ displayName: draftName.trim() || st.member!.displayName, avatar: { ...draftAvatar } });
+        notice = '✨ 角色昵称与装扮已保存，地图人物已同步更新！';
+        hooks.onProfileSaved?.();
+        hooks.onCelebrate();
+        render();
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '保存失败，请重试';
+        render();
+      }
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   2. 爷爷的神龛 · 时间线（支持登录后新增/删除）
+   ========================================================================== */
+
+function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
+  let showForm = false;
+  let notice = '';
+  let errorMsg = '';
+
+  const dialog = openModal('', { wide: true });
+  bindDialogLifecycle(dialog, '爷爷的神龛 · 时间线', hooks);
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const st = getAuthState();
+    const startYear = SITE_CONFIG.startDate ? parseDate(SITE_CONFIG.startDate).getFullYear() : null;
+    const groups = new Map<number, TimelineEvent[]>();
+    for (const e of data.timeline) {
+      const y = parseDate(e.date).getFullYear();
+      groups.set(y, [...(groups.get(y) ?? []), e]);
+    }
+
+    const formHtml =
+      st.canEdit && showForm
+        ? `<form class="mp-inline-form sv-form" data-tl-form>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>瞬间标题 *</span>
+                <input type="text" name="title" required placeholder="例如：一起去看海边日落" />
+              </label>
+              <label class="sv-field">
+                <span>日期 *</span>
+                <input type="date" name="date" required value="${todayIso()}" />
+              </label>
+            </div>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>地点</span>
+                <input type="text" name="location" placeholder="例如：鹈鹕镇海滩" />
+              </label>
+              <label class="sv-field">
+                <span>标签（空格或逗号分隔）</span>
+                <input type="text" name="tags" placeholder="约会 旅行 纪念" />
+              </label>
+            </div>
+            <label class="sv-field">
+              <span>封面图片（可选，支持直接上传）</span>
+              <input type="file" name="coverFile" accept="image/*" />
+            </label>
+            <label class="sv-field">
+              <span>记录内容</span>
+              <textarea name="summary" placeholder="写下那天发生的小故事…"></textarea>
+            </label>
+            <div class="sv-auth-actions">
+              <button class="sv-btn" type="button" data-tl-cancel>取消</button>
+              <button class="sv-btn sv-btn--primary" type="submit" data-tl-submit>保存瞬间</button>
+            </div>
+          </form>`
+        : '';
+
+    let body = '';
+    if (!data.timeline.length) {
+      body = emptyState('小路上还没有脚印，去记录你们的第一个瞬间吧', 'sign');
+    } else {
+      for (const [year, events] of groups) {
+        const nth = startYear ? year - startYear + 1 : null;
+        body += `<div class="mp-year-bar"><span>${nth && nth > 0 ? `第 ${nth} 年` : year}</span><small>${year}</small></div>`;
+        body += `<div class="mp-tl-list">${events
+          .map((e) => {
+            const d = parseDate(e.date);
+            return `<article class="mp-tl-card">
+              <div class="mp-tl-card__icon">${icon(SEASON_ICON[seasonOf(d)], 2)}</div>
+              <div class="mp-tl-card__body">
+                <div class="mp-tl-card__date">
+                  <span>${esc(formatValleyDate(e.date))} · ${d.getFullYear()}</span>
+                  ${st.canEdit ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-tl-del="${esc(e.id)}">删除</button>` : ''}
+                </div>
+                <h3>${esc(e.title)}</h3>
+                ${e.coverUrl ? `<img class="mp-tl-card__cover" src="${esc(e.coverUrl)}" alt="${esc(e.title)}" loading="lazy" />` : ''}
+                ${e.summary ? `<p>${esc(e.summary)}</p>` : ''}
+                <div class="meta">
+                  ${e.location ? `<span>${icon('pin', 1)}${esc(e.location)}</span>` : ''}
+                  ${(e.tags ?? []).map((t) => `<span class="sv-chip">${esc(t)}</span>`).join('')}
+                </div>
+              </div>
+            </article>`;
+          })
+          .join('')}</div>`;
+      }
+    }
+
+    const actionHtml = st.canEdit
+      ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-tl-toggle>${showForm ? '收起表单' : '+ 记录瞬间'}</button>`
+      : '';
+
+    host.innerHTML = `${panelHeader('爷爷的神龛 · 我们的时间线', 'sign', { route: '/timeline', actionHtml })}
+      ${notice ? `<div class="mp-toast">${esc(notice)}</div>` : ''}
+      ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+      ${formHtml}
+      ${body}`;
+
+    host.querySelector('[data-tl-toggle]')?.addEventListener('click', () => {
+      showForm = !showForm;
+      notice = '';
+      errorMsg = '';
+      render();
+    });
+    host.querySelector('[data-tl-cancel]')?.addEventListener('click', () => {
+      showForm = false;
+      render();
+    });
+
+    const form = host.querySelector<HTMLFormElement>('[data-tl-form]');
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const title = String(fd.get('title') ?? '').trim();
+      const date = String(fd.get('date') ?? '').trim();
+      const location = String(fd.get('location') ?? '').trim() || undefined;
+      const summary = String(fd.get('summary') ?? '').trim() || undefined;
+      const tags = parseTags(String(fd.get('tags') ?? ''));
+      const file = fd.get('coverFile') as File | null;
+      if (!title || !date) return;
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('[data-tl-submit]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '保存中…';
+      }
+      errorMsg = '';
+
+      try {
+        let coverUrl: string | undefined;
+        if (file && file.size > 0) {
+          if (isDemoMode()) {
+            coverUrl = URL.createObjectURL(file);
+          } else {
+            const uploaded = await uploadPhotoFile(file, 'timeline');
+            coverUrl = uploaded.publicUrl;
+          }
+        }
+
+        if (isDemoMode()) {
+          const created: TimelineEvent = {
+            id: `demo-tl-${Date.now()}`,
+            title,
+            date,
+            location,
+            summary,
+            tags: tags.length ? tags : undefined,
+            coverUrl,
+            createdAt: new Date().toISOString(),
+          };
+          data.timeline = sortTimeline([created, ...data.timeline]);
+        } else {
+          const created = await dataProvider.createTimelineEvent({
+            title,
+            date,
+            location,
+            summary,
+            tags: tags.length ? tags : undefined,
+            coverUrl,
+          });
+          data.timeline = sortTimeline([created, ...data.timeline]);
+        }
+        showForm = false;
+        notice = `✨ 已记录新瞬间「${title}」`;
+        hooks.onCelebrate();
+        render();
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '保存瞬间失败';
+        render();
+      }
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-tl-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.tlDel!;
+        if (!window.confirm('确定要删除这条时间线记录吗？')) return;
+        btn.disabled = true;
+        try {
+          if (!isDemoMode()) await dataProvider.deleteTimelineEvent(id);
+          data.timeline = data.timeline.filter((x) => x.id !== id);
+          notice = '已删除该条时间线记录';
+          render();
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '删除失败';
+          render();
+        }
+      });
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   3. 书香花园 · 日记信箱（支持登录后写信与删除）
+   ========================================================================== */
+
+function openDiaryPanel(data: FarmDataCache, hooks: PanelHooks, opts: { startCompose?: boolean } = {}) {
+  let activeAuthor = 'ALL';
+  let activeLetter: DiaryEntry | null = null;
+  let showCompose = Boolean(opts.startCompose);
+  let notice = '';
+  let errorMsg = '';
+
+  const dialog = openModal('', { wide: true });
+  bindDialogLifecycle(dialog, '书香花园 · 日记信箱', hooks);
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const st = getAuthState();
+
+    if (activeLetter) {
+      const entry = activeLetter;
+      const mood = moodIcon(entry.mood);
+      dialog.dataset.variant = 'letter';
+      host.innerHTML = `<div class="mp-head">
+          <button class="sv-btn" type="button" data-diary-back>‹ 返回信箱</button>
+          <div class="mp-head__actions">
+            ${st.canEdit ? `<button class="sv-btn sv-btn--danger mp-head__link" type="button" data-diary-del>删除这封信</button>` : ''}
+            <a class="sv-btn mp-head__link" href="${withBase('/diary')}#${esc(entry.id)}">全屏阅读 ↗</a>
+          </div>
+        </div>
+        ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+        <article class="letter-full">
+          <header class="letter-full__head">
+            <div class="letter-full__meta">
+              <span>${icon('calendar', 1)} ${esc(formatDate(entry.date))}（${esc(formatValleyDate(entry.date))}）</span>
+              ${entry.mood ? `<span class="sv-chip sv-chip--red">${mood ? icon(mood, 1) : ''} ${esc(entry.mood)}</span>` : ''}
+            </div>
+            <h2 class="letter-full__title">${esc(entry.title)}</h2>
+          </header>
+          <div class="letter-full__body">${paragraphs(entry.content)}</div>
+          <footer class="letter-full__foot">
+            ${entry.tags?.length ? `<div class="chips">${entry.tags.map((t) => `<span class="sv-chip">${esc(t)}</span>`).join('')}</div>` : '<span></span>'}
+            <div class="letter-full__sign">${icon('heart', 1)}<span>${entry.author ? `来自 ${esc(entry.author)}` : '寄给最爱的你'}</span></div>
+          </footer>
+        </article>`;
+      host.querySelector('[data-diary-back]')?.addEventListener('click', () => {
+        activeLetter = null;
+        errorMsg = '';
+        render();
+      });
+      host.querySelector<HTMLButtonElement>('[data-diary-del]')?.addEventListener('click', async (ev) => {
+        if (!window.confirm(`确定要删除信件《${entry.title}》吗？`)) return;
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+          if (!isDemoMode()) await dataProvider.deleteDiaryEntry(entry.id);
+          data.diary = data.diary.filter((x) => x.id !== entry.id);
+          activeLetter = null;
+          notice = '已删除该封信件';
+          render();
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '删除失败';
+          render();
+        }
+      });
+      return;
+    }
+
+    dialog.dataset.variant = 'panel';
+    const defaultAuthor = st.member?.displayName ?? st.profiles[st.activeSlot].displayName;
+    const composeHtml =
+      st.canEdit && showCompose
+        ? `<form class="mp-inline-form sv-form" data-diary-form>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>信件标题 *</span>
+                <input type="text" name="title" required placeholder="例如：今天想对你说的话" />
+              </label>
+              <label class="sv-field">
+                <span>日期 *</span>
+                <input type="date" name="date" required value="${todayIso()}" />
+              </label>
+            </div>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>署名人</span>
+                <input type="text" name="author" value="${esc(defaultAuthor)}" />
+              </label>
+              <label class="sv-field">
+                <span>今日心情</span>
+                <select name="mood">
+                  <option value="开心">开心</option>
+                  <option value="心动">心动</option>
+                  <option value="想念">想念</option>
+                  <option value="温柔">温柔</option>
+                  <option value="晴朗">晴朗</option>
+                  <option value="小雨">小雨</option>
+                </select>
+              </label>
+            </div>
+            <label class="sv-field">
+              <span>标签（空格或逗号分隔）</span>
+              <input type="text" name="tags" placeholder="日常 碎碎念 情书" />
+            </label>
+            <label class="sv-field">
+              <span>正文 *</span>
+              <textarea name="content" required placeholder="写一封寄给 TA 的信…"></textarea>
+            </label>
+            <div class="sv-auth-actions">
+              <button class="sv-btn" type="button" data-diary-cancel>取消</button>
+              <button class="sv-btn sv-btn--primary" type="submit" data-diary-submit>投递进信箱</button>
+            </div>
+          </form>`
+        : '';
+
+    const authors = Array.from(new Set(data.diary.map((e) => e.author).filter(Boolean))) as string[];
+    const list =
+      activeAuthor === 'ALL' ? data.diary : data.diary.filter((e) => e.author === activeAuthor);
+
+    const filterHtml =
+      authors.length > 1
+        ? `<div class="mp-filters">${[
+            { key: 'ALL', label: `全部 (${data.diary.length})` },
+            ...authors.map((a) => ({ key: a, label: `${a} (${data.diary.filter((e) => e.author === a).length})` })),
+          ]
+            .map(
+              (b) =>
+                `<button class="sv-btn" type="button" data-author="${esc(b.key)}" aria-pressed="${
+                  activeAuthor === b.key
+                }">${esc(b.label)}</button>`
+            )
+            .join('')}</div>`
+        : '';
+
+    const gridHtml = list.length
+      ? `<div class="mp-diary-grid">${list
+          .map((d) => {
+            const mood = moodIcon(d.mood);
+            const excerpt = d.content.replace(/\s+/g, ' ').slice(0, 68);
+            return `<button class="mp-envelope" type="button" data-open-letter="${esc(d.id)}">
+              <div class="mp-envelope__top">
+                <span class="mp-date-tag">${esc(formatValleyDate(d.date))}</span>
+                <span>${icon(mood ?? 'letter', 2)}</span>
+              </div>
+              <h3>${esc(d.title)}</h3>
+              <p>${esc(excerpt)}${d.content.length > 68 ? '…' : ''}</p>
+              <div class="mp-envelope__foot">
+                <span>${d.mood ? `<span class="sv-chip sv-chip--red">${esc(d.mood)}</span>` : ''}</span>
+                <span class="mp-author">${d.author ? `—— ${esc(d.author)}` : '拆开阅读 ›'}</span>
+              </div>
+            </button>`;
+          })
+          .join('')}</div>`
+      : emptyState('信箱里暂时还没有信', 'letter');
+
+    const actionHtml = st.canEdit
+      ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-diary-toggle>${showCompose ? '收起信纸' : '+ 写一封信'}</button>`
+      : '';
+
+    host.innerHTML = `${panelHeader('书香花园 · 日记信箱', 'letter', { route: '/diary', actionHtml })}
+      ${notice ? `<div class="mp-toast">${esc(notice)}</div>` : ''}
+      ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+      ${composeHtml}
+      ${filterHtml}
+      ${gridHtml}`;
+
+    host.querySelector('[data-diary-toggle]')?.addEventListener('click', () => {
+      showCompose = !showCompose;
+      notice = '';
+      errorMsg = '';
+      render();
+    });
+    host.querySelector('[data-diary-cancel]')?.addEventListener('click', () => {
+      showCompose = false;
+      render();
+    });
+
+    const form = host.querySelector<HTMLFormElement>('[data-diary-form]');
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const title = String(fd.get('title') ?? '').trim();
+      const date = String(fd.get('date') ?? '').trim();
+      const author = String(fd.get('author') ?? '').trim() || defaultAuthor;
+      const mood = String(fd.get('mood') ?? '').trim() || undefined;
+      const content = String(fd.get('content') ?? '').trim();
+      const tags = parseTags(String(fd.get('tags') ?? ''));
+      if (!title || !date || !content) return;
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('[data-diary-submit]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '投递中…';
+      }
+      errorMsg = '';
+
+      try {
+        if (isDemoMode()) {
+          const created: DiaryEntry = {
+            id: `demo-diary-${Date.now()}`,
+            title,
+            date,
+            author,
+            mood,
+            content,
+            tags: tags.length ? tags : undefined,
+            createdAt: new Date().toISOString(),
+          };
+          data.diary = sortDiary([created, ...data.diary]);
+        } else {
+          const created = await dataProvider.createDiaryEntry({
+            title,
+            date,
+            author,
+            mood,
+            content,
+            tags: tags.length ? tags : undefined,
+          });
+          data.diary = sortDiary([created, ...data.diary]);
+        }
+        showCompose = false;
+        notice = `💌 信件《${title}》已投递进信箱！`;
+        hooks.onCelebrate();
+        render();
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '投递失败';
+        render();
+      }
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-author]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeAuthor = btn.dataset.author ?? 'ALL';
+        render();
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-open-letter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeLetter = data.diary.find((e) => e.id === btn.dataset.openLetter) ?? null;
+        render();
+      });
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   4. 玻璃温室 · 相册 & 灯箱（支持登录后上传与删除）
+   ========================================================================== */
+
+function openGalleryPanel(data: FarmDataCache, hooks: PanelHooks) {
+  let activeAlbum = 'ALL';
+  let lightboxIdx: number | null = null;
+  let showUpload = false;
+  let notice = '';
+  let errorMsg = '';
+
+  const dialog = openModal('', { wide: true });
+  bindDialogLifecycle(dialog, '玻璃温室 · 农场照片墙', hooks);
+
+  const getVisible = () =>
+    activeAlbum === 'ALL' ? data.photos : data.photos.filter((p) => p.album === activeAlbum);
+
+  const onKey = (e: KeyboardEvent) => {
+    if (lightboxIdx === null || !dialog.open) return;
+    const vis = getVisible();
+    if (!vis.length) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      lightboxIdx = (lightboxIdx - 1 + vis.length) % vis.length;
+      render();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      lightboxIdx = (lightboxIdx + 1) % vis.length;
+      render();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  dialog.addEventListener('close', () => window.removeEventListener('keydown', onKey), { once: true });
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const st = getAuthState();
+    const vis = getVisible();
+
+    if (lightboxIdx !== null && vis[lightboxIdx]) {
+      const p = vis[lightboxIdx]!;
+      host.innerHTML = `<div class="mp-head">
+          <button class="sv-btn" type="button" data-gal-back>‹ 返回相册</button>
+          <div class="mp-head__actions">
+            <span class="mp-counter">${lightboxIdx + 1} / ${vis.length}</span>
+            ${st.canEdit ? `<button class="sv-btn sv-btn--danger mp-head__link" type="button" data-gal-del>删除照片</button>` : ''}
+          </div>
+        </div>
+        ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+        <div class="mp-lb">
+          <div class="mp-lb__stage">
+            ${vis.length > 1 ? `<button class="sv-btn sv-btn--icon" type="button" data-prev aria-label="上一张">${icon('arrow-left', 2)}</button>` : ''}
+            <figure class="mp-lb__frame"><img src="${esc(p.url)}" alt="${esc(p.caption ?? '照片')}" /></figure>
+            ${vis.length > 1 ? `<button class="sv-btn sv-btn--icon" type="button" data-next aria-label="下一张">${icon('arrow-right', 2)}</button>` : ''}
+          </div>
+          <div class="mp-lb__info">
+            ${p.caption ? `<h3>${esc(p.caption)}</h3>` : ''}
+            <div class="meta">
+              ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatDate(p.takenAt))}</span>` : ''}
+              ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
+              ${p.album ? `<span class="sv-chip sv-chip--wood">${esc(p.album)}</span>` : ''}
+            </div>
+          </div>
+        </div>`;
+
+      host.querySelector('[data-gal-back]')?.addEventListener('click', () => {
+        lightboxIdx = null;
+        errorMsg = '';
+        render();
+      });
+      host.querySelector('[data-prev]')?.addEventListener('click', () => {
+        lightboxIdx = (lightboxIdx! - 1 + vis.length) % vis.length;
+        render();
+      });
+      host.querySelector('[data-next]')?.addEventListener('click', () => {
+        lightboxIdx = (lightboxIdx! + 1) % vis.length;
+        render();
+      });
+      host.querySelector<HTMLButtonElement>('[data-gal-del]')?.addEventListener('click', async (ev) => {
+        if (!window.confirm('确定要删除这张照片吗？')) return;
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+          if (!isDemoMode()) await dataProvider.deletePhoto(p.id);
+          data.photos = data.photos.filter((x) => x.id !== p.id);
+          lightboxIdx = null;
+          notice = '已删除该张照片';
+          render();
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '删除失败';
+          render();
+        }
+      });
+      return;
+    }
+
+    const uploadHtml =
+      st.canEdit && showUpload
+        ? `<form class="mp-inline-form sv-form" data-gal-form>
+            <label class="sv-field">
+              <span>选择本地照片（≤10MB）*</span>
+              <input type="file" name="photoFile" accept="image/*" required />
+            </label>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>照片配文</span>
+                <input type="text" name="caption" placeholder="例如：一起吃的第一顿火锅" />
+              </label>
+              <label class="sv-field">
+                <span>拍摄日期</span>
+                <input type="date" name="takenAt" value="${todayIso()}" />
+              </label>
+            </div>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>地点</span>
+                <input type="text" name="location" placeholder="例如：海边步道" />
+              </label>
+              <label class="sv-field">
+                <span>相册分组</span>
+                <input type="text" name="album" placeholder="例如：日常 / 旅行 / 美食" />
+              </label>
+            </div>
+            <div class="sv-auth-actions">
+              <button class="sv-btn" type="button" data-gal-cancel>取消</button>
+              <button class="sv-btn sv-btn--primary" type="submit" data-gal-submit>上传照片</button>
+            </div>
+          </form>`
+        : '';
+
+    const albums = Array.from(new Set(data.photos.map((p) => p.album).filter(Boolean))) as string[];
+    const filterHtml = albums.length
+      ? `<div class="mp-filters">${[
+          { key: 'ALL', label: `全部 (${data.photos.length})` },
+          ...albums.map((a) => ({ key: a, label: `${a} (${data.photos.filter((p) => p.album === a).length})` })),
+        ]
+          .map(
+            (b) =>
+              `<button class="sv-btn" type="button" data-album="${esc(b.key)}" aria-pressed="${
+                activeAlbum === b.key
+              }">${esc(b.label)}</button>`
+          )
+          .join('')}</div>`
+      : '';
+
+    const gridHtml = vis.length
+      ? `<div class="mp-photo-grid">${vis
+          .map(
+            (p, idx) => `<button class="mp-photo" type="button" data-idx="${idx}">
+              <div class="mp-photo__img">
+                <img src="${esc(p.url)}" alt="${esc(p.caption ?? '照片')}" loading="lazy" />
+                ${p.album ? `<span class="mp-photo__tag">${esc(p.album)}</span>` : ''}
+              </div>
+              <strong>${esc(p.caption ?? '未命名瞬间')}</strong>
+              <span>${p.takenAt ? esc(formatValleyDate(p.takenAt)) : ''}${p.location ? ` · ${esc(p.location)}` : ''}</span>
+            </button>`
+          )
+          .join('')}</div>`
+      : emptyState('相册里还没有照片', 'frame');
+
+    const actionHtml = st.canEdit
+      ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-gal-toggle>${showUpload ? '收起上传' : '+ 上传照片'}</button>`
+      : '';
+
+    host.innerHTML = `${panelHeader('玻璃温室 · 农场照片墙', 'frame', { route: '/gallery', actionHtml })}
+      ${notice ? `<div class="mp-toast">${esc(notice)}</div>` : ''}
+      ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+      ${uploadHtml}
+      ${filterHtml}
+      ${gridHtml}`;
+
+    host.querySelector('[data-gal-toggle]')?.addEventListener('click', () => {
+      showUpload = !showUpload;
+      notice = '';
+      errorMsg = '';
+      render();
+    });
+    host.querySelector('[data-gal-cancel]')?.addEventListener('click', () => {
+      showUpload = false;
+      render();
+    });
+
+    const form = host.querySelector<HTMLFormElement>('[data-gal-form]');
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const file = fd.get('photoFile') as File | null;
+      if (!file || file.size === 0) return;
+      if (file.size > 10 * 1024 * 1024) {
+        errorMsg = '单张图片请小于 10MB';
+        render();
+        return;
+      }
+      const caption = String(fd.get('caption') ?? '').trim() || undefined;
+      const takenAt = String(fd.get('takenAt') ?? '').trim() || undefined;
+      const location = String(fd.get('location') ?? '').trim() || undefined;
+      const album = String(fd.get('album') ?? '').trim() || undefined;
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('[data-gal-submit]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '上传中…';
+      }
+      errorMsg = '';
+
+      try {
+        if (isDemoMode()) {
+          const created: PhotoItem = {
+            id: `demo-photo-${Date.now()}`,
+            url: URL.createObjectURL(file),
+            caption,
+            takenAt,
+            location,
+            album,
+            createdAt: new Date().toISOString(),
+          };
+          data.photos = sortPhotos([created, ...data.photos]);
+        } else {
+          const uploaded = await uploadPhotoFile(file, 'gallery');
+          const created = await dataProvider.createPhoto({
+            url: uploaded.publicUrl,
+            storagePath: uploaded.storagePath,
+            caption,
+            takenAt,
+            location,
+            album,
+          });
+          data.photos = sortPhotos([created, ...data.photos]);
+        }
+        showUpload = false;
+        notice = '📸 照片已上传到玻璃温室照片墙！';
+        hooks.onCelebrate();
+        render();
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '照片上传失败';
+        render();
+      }
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-album]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeAlbum = btn.dataset.album ?? 'ALL';
+        render();
+      });
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        lightboxIdx = Number(btn.dataset.idx);
+        render();
+      });
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   5. 红顶大木屋 · 纪念日日历（支持登录后新增/删除）
+   ========================================================================== */
+
+function openAnniversariesPanel(data: FarmDataCache, hooks: PanelHooks) {
+  const today = startOfToday();
+  let viewYear = today.getFullYear();
+  let viewMonth = today.getMonth();
+  let selectedDay: number | null = today.getDate();
+  let showForm = false;
+  let notice = '';
+  let errorMsg = '';
+
+  const iconFor = (title: string, kind: 'custom' | 'auto'): IconName => {
+    if (title.includes('生日')) return 'gift';
+    if (title.includes('结婚') || title.includes('求婚')) return 'ring';
+    return kind === 'auto' ? 'star' : 'heart';
+  };
+
+  const buildMilestones = (): Milestone[] => {
+    const list: Milestone[] = [...autoMilestones(SITE_CONFIG.startDate, today)];
+    for (const a of data.anniversaries) {
+      const next = nextOccurrence(a.date, a.recurring, today);
+      if (!next) continue;
+      list.push({
+        id: a.id,
+        title: a.title,
+        date: next,
+        daysLeft: diffDays(today, next),
+        kind: 'custom',
+        note: a.note,
+      });
+    }
+    list.sort((a, b) => a.daysLeft - b.daysLeft);
+    const seen = new Set<string>();
+    return list.filter((m) => {
+      const k = `${m.title}-${m.date.toDateString()}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+
+  const dialog = openModal('', { wide: true });
+  bindDialogLifecycle(dialog, '红顶大木屋 · 纪念日日历', hooks);
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const st = getAuthState();
+    const milestones = buildMilestones();
+
+    const eventsOn = (y: number, m: number, d: number) => {
+      const out: { title: string; icon: IconName; note?: string }[] = [];
+      for (const a of data.anniversaries) {
+        const ad = parseDate(a.date);
+        const hit = a.recurring
+          ? ad.getMonth() === m && ad.getDate() === d
+          : ad.getFullYear() === y && ad.getMonth() === m && ad.getDate() === d;
+        if (hit) out.push({ title: a.title, icon: iconFor(a.title, 'custom'), note: a.note });
+      }
+      for (const mi of milestones) {
+        if (mi.kind === 'auto' && mi.date.getFullYear() === y && mi.date.getMonth() === m && mi.date.getDate() === d) {
+          out.push({ title: mi.title, icon: 'star' });
+        }
+      }
+      return out;
+    };
+
+    const first = milestones[0];
+    const firstDay = new Date(viewYear, viewMonth, 1);
+    const season = seasonOf(firstDay);
+    const startWk = firstDay.getDay();
+    const totalDays = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+    const cells: string[] = [];
+    for (let i = 0; i < startWk; i += 1) cells.push('<div class="mp-cal-cell is-empty"></div>');
+    for (let d = 1; d <= totalDays; d += 1) {
+      const isToday = viewYear === today.getFullYear() && viewMonth === today.getMonth() && d === today.getDate();
+      const evs = eventsOn(viewYear, viewMonth, d);
+      cells.push(`<button class="mp-cal-cell${isToday ? ' is-today' : ''}${evs.length ? ' has-event' : ''}${
+        selectedDay === d ? ' is-selected' : ''
+      }" type="button" data-day="${d}">
+        <span>${d}</span>
+        ${evs.length ? `<span class="mp-cal-icons">${evs.slice(0, 2).map((e) => icon(e.icon, 1)).join('')}</span>` : ''}
+      </button>`);
+    }
+
+    const selEvents = selectedDay ? eventsOn(viewYear, viewMonth, selectedDay) : [];
+
+    const formHtml =
+      st.canEdit && showForm
+        ? `<form class="mp-inline-form sv-form" data-anniv-form>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>纪念日名称 *</span>
+                <input type="text" name="title" required placeholder="例如：TA 的生日 / 第一次旅行" />
+              </label>
+              <label class="sv-field">
+                <span>日期 *</span>
+                <input type="date" name="date" required value="${todayIso()}" />
+              </label>
+            </div>
+            <label class="sv-field">
+              <span>备注</span>
+              <input type="text" name="note" placeholder="写一句提醒或小计划" />
+            </label>
+            <label class="sv-check-row">
+              <input type="checkbox" name="recurring" checked />
+              <span>每年循环纪念</span>
+            </label>
+            <div class="sv-auth-actions">
+              <button class="sv-btn" type="button" data-anniv-cancel>取消</button>
+              <button class="sv-btn sv-btn--primary" type="submit" data-anniv-submit>保存纪念日</button>
+            </div>
+          </form>`
+        : '';
+
+    const actionHtml = st.canEdit
+      ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-anniv-toggle>${showForm ? '收起表单' : '+ 添加纪念日'}</button>`
+      : '';
+
+    host.innerHTML = `${panelHeader('红顶大木屋 · 纪念日日历', 'calendar', { route: '/anniversaries', actionHtml })}
+      ${notice ? `<div class="mp-toast">${esc(notice)}</div>` : ''}
+      ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+      ${formHtml}
+      ${
+        first
+          ? `<div class="mp-next">
+              ${icon(iconFor(first.title, first.kind), 3)}
+              <div class="mp-next__info">
+                <small>下一个重要日子</small>
+                <strong>${esc(first.title)}</strong>
+                <span>${esc(formatDate(first.date))} · ${esc(formatValleyDate(first.date))}</span>
+              </div>
+              <div class="mp-next__days">${first.daysLeft === 0 ? '就是今天！' : `还有 <b>${first.daysLeft}</b> 天`}</div>
+            </div>`
+          : ''
+      }
+      <div class="mp-cal-layout">
+        <div class="mp-cal">
+          <div class="mp-cal__head">
+            <button class="sv-btn sv-btn--icon" type="button" data-m-prev>${icon('arrow-left', 2)}</button>
+            <strong>${icon(SEASON_ICON[season], 2)} ${viewYear}年${viewMonth + 1}月（${seasonName(season)}）</strong>
+            <button class="sv-btn sv-btn--icon" type="button" data-m-next>${icon('arrow-right', 2)}</button>
+          </div>
+          <div class="mp-cal__wk"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+          <div class="mp-cal__grid">${cells.join('')}</div>
+          ${
+            selectedDay
+              ? `<div class="mp-cal__detail">
+                  <strong>${viewMonth + 1}月${selectedDay}日：</strong>
+                  ${
+                    selEvents.length
+                      ? selEvents.map((e) => `<span class="sv-chip sv-chip--red">${esc(e.title)}</span>`).join(' ')
+                      : '<span>平淡但温暖的一天</span>'
+                  }
+                </div>`
+              : ''
+          }
+        </div>
+        <div class="mp-upcoming">
+          <h3>即将到来</h3>
+          <ul>${milestones
+            .slice(0, 8)
+            .map(
+              (m) => `<li>
+                ${icon(iconFor(m.title, m.kind), 1)}
+                <div><strong>${esc(m.title)}</strong><span>${esc(formatValleyDate(m.date))}</span></div>
+                <em>${m.daysLeft === 0 ? '今天！' : `${m.daysLeft}天`}</em>
+                ${st.canEdit && m.kind === 'custom' && m.id ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-anniv-del="${esc(m.id)}">删</button>` : ''}
+              </li>`
+            )
+            .join('')}</ul>
+        </div>
+      </div>`;
+
+    host.querySelector('[data-anniv-toggle]')?.addEventListener('click', () => {
+      showForm = !showForm;
+      notice = '';
+      errorMsg = '';
+      render();
+    });
+    host.querySelector('[data-anniv-cancel]')?.addEventListener('click', () => {
+      showForm = false;
+      render();
+    });
+
+    const form = host.querySelector<HTMLFormElement>('[data-anniv-form]');
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const title = String(fd.get('title') ?? '').trim();
+      const date = String(fd.get('date') ?? '').trim();
+      const note = String(fd.get('note') ?? '').trim() || undefined;
+      const recurring = fd.get('recurring') === 'on';
+      if (!title || !date) return;
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('[data-anniv-submit]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '保存中…';
+      }
+      errorMsg = '';
+
+      try {
+        if (isDemoMode()) {
+          data.anniversaries = [
+            ...data.anniversaries,
+            { id: `demo-anniv-${Date.now()}`, title, date, recurring, note },
+          ];
+        } else {
+          const created = await dataProvider.createAnniversary({ title, date, recurring, note });
+          data.anniversaries = [...data.anniversaries, created];
+        }
+        showForm = false;
+        notice = `📅 已添加纪念日「${title}」`;
+        hooks.onCelebrate();
+        render();
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '添加纪念日失败';
+        render();
+      }
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-anniv-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.annivDel!;
+        if (!window.confirm('确定要删除这个纪念日吗？')) return;
+        btn.disabled = true;
+        try {
+          if (!isDemoMode()) await dataProvider.deleteAnniversary(id);
+          data.anniversaries = data.anniversaries.filter((x) => x.id !== id);
+          notice = '已删除该纪念日';
+          render();
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '删除失败';
+          render();
+        }
+      });
+    });
+
+    host.querySelector('[data-m-prev]')?.addEventListener('click', () => {
+      viewMonth -= 1;
+      if (viewMonth < 0) {
+        viewMonth = 11;
+        viewYear -= 1;
+      }
+      selectedDay = null;
+      render();
+    });
+    host.querySelector('[data-m-next]')?.addEventListener('click', () => {
+      viewMonth += 1;
+      if (viewMonth > 11) {
+        viewMonth = 0;
+        viewYear += 1;
+      }
+      selectedDay = null;
+      render();
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-day]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedDay = Number(btn.dataset.day);
+        render();
+      });
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   6. 祝尼魔小屋 · 愿望清单（支持登录后新增 / 勾选 / 删除）
+   ========================================================================== */
+
+function openWishlistPanel(data: FarmDataCache, hooks: PanelHooks) {
+  let filter: 'all' | 'todo' | 'done' = 'all';
+  let showForm = false;
+  let notice = '';
+  let errorMsg = '';
+
+  const dialog = openModal('', { wide: true });
+  bindDialogLifecycle(dialog, '祝尼魔小屋 · 愿望清单', hooks);
+
+  const render = () => {
+    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    const st = getAuthState();
+    const total = data.wishlist.length;
+    const done = data.wishlist.filter((w) => w.completed).length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+
+    const visible = data.wishlist
+      .filter((w) => (filter === 'todo' ? !w.completed : filter === 'done' ? w.completed : true))
+      .sort((a, b) => Number(a.completed) - Number(b.completed));
+
+    const formHtml =
+      st.canEdit && showForm
+        ? `<form class="mp-inline-form sv-form" data-wish-form>
+            <label class="sv-field">
+              <span>新愿望 *</span>
+              <input type="text" name="title" required placeholder="例如：一起去看一次雪山日出" />
+            </label>
+            <label class="sv-field">
+              <span>小备注</span>
+              <input type="text" name="note" placeholder="想和 TA 怎么实现它…" />
+            </label>
+            <div class="sv-auth-actions">
+              <button class="sv-btn" type="button" data-wish-cancel>取消</button>
+              <button class="sv-btn sv-btn--primary" type="submit" data-wish-submit>写进收集包</button>
+            </div>
+          </form>`
+        : '';
+
+    const actionHtml = st.canEdit
+      ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-wish-toggle>${showForm ? '收起表单' : '+ 许下愿望'}</button>`
+      : `<button class="sv-btn mp-head__link" type="button" data-wish-login>登录后操作</button>`;
+
+    host.innerHTML = `${panelHeader('祝尼魔小屋 · 愿望收集包', 'scroll', { route: '/wishlist', actionHtml })}
+      <div class="mp-bundle">
+        <div class="mp-bundle__row">
+          <span>${icon(done === total && total > 0 ? 'star' : 'scroll', 2)} 已点亮 <b>${done} / ${total}</b> 个愿望</span>
+          <strong>${pct}%</strong>
+        </div>
+        <div class="mp-bundle__bar"><div style="width:${pct}%"></div></div>
+      </div>
+      ${formHtml}
+      <div class="mp-filters">
+        <button class="sv-btn" type="button" data-wf="all" aria-pressed="${filter === 'all'}">全部</button>
+        <button class="sv-btn" type="button" data-wf="todo" aria-pressed="${filter === 'todo'}">进行中</button>
+        <button class="sv-btn" type="button" data-wf="done" aria-pressed="${filter === 'done'}">已实现</button>
+      </div>
+      ${notice ? `<div class="mp-toast">${esc(notice)}</div>` : ''}
+      ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+      <div class="mp-wish-list">${
+        visible.length
+          ? visible
+              .map(
+                (w) => `<div class="mp-wish${w.completed ? ' is-done' : ''}">
+                  <button class="mp-wish__check" type="button" data-wtoggle="${esc(w.id)}" aria-pressed="${w.completed}">
+                    ${w.completed ? icon('check', 2) : ''}
+                  </button>
+                  <div class="mp-wish__body">
+                    <strong>${esc(w.title)}</strong>
+                    ${w.note ? `<p>${esc(w.note)}</p>` : ''}
+                  </div>
+                  <span class="sv-chip ${w.completed ? '' : 'sv-chip--wood'}">${w.completed ? '已达成' : '进行中'}</span>
+                  ${st.canEdit ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-wdel="${esc(w.id)}">删</button>` : ''}
+                </div>`
+              )
+              .join('')
+          : emptyState('这里暂时空空的', 'scroll')
+      }</div>`;
+
+    host.querySelector('[data-wish-login]')?.addEventListener('click', () => {
+      dialog.close();
+      openAuthModal();
+    });
+    host.querySelector('[data-wish-toggle]')?.addEventListener('click', () => {
+      showForm = !showForm;
+      notice = '';
+      errorMsg = '';
+      render();
+    });
+    host.querySelector('[data-wish-cancel]')?.addEventListener('click', () => {
+      showForm = false;
+      render();
+    });
+
+    const form = host.querySelector<HTMLFormElement>('[data-wish-form]');
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const title = String(fd.get('title') ?? '').trim();
+      const note = String(fd.get('note') ?? '').trim() || undefined;
+      if (!title) return;
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('[data-wish-submit]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '添加中…';
+      }
+      errorMsg = '';
+      try {
+        if (isDemoMode()) {
+          data.wishlist = [
+            { id: `demo-wish-${Date.now()}`, title, completed: false, note, createdAt: new Date().toISOString() },
+            ...data.wishlist,
+          ];
+        } else {
+          const created = await dataProvider.createWishlistItem({ title, completed: false, note });
+          data.wishlist = [created, ...data.wishlist];
+        }
+        showForm = false;
+        notice = `🌟 新愿望「${title}」已放进愿望收集包！`;
+        hooks.onCelebrate();
+        render();
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '添加愿望失败';
+        render();
+      }
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-wf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        filter = (btn.dataset.wf as 'all' | 'todo' | 'done') ?? 'all';
+        render();
+      });
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-wtoggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.wtoggle!;
+        const item = data.wishlist.find((w) => w.id === id);
+        if (!item) return;
+        const nextVal = !item.completed;
+
+        if (isDemoMode()) {
+          item.completed = nextVal;
+          item.completedAt = nextVal ? new Date().toISOString() : undefined;
+          notice = nextVal ? `✨ 示例预览：祝尼魔帮你点亮了「${item.title}」！` : `已恢复「${item.title}」为进行中`;
+          if (nextVal) hooks.onCelebrate();
+          render();
+          return;
+        }
+
+        if (!st.canEdit) {
+          dialog.close();
+          openAuthModal();
+          return;
+        }
+
+        btn.disabled = true;
+        try {
+          const updated = await dataProvider.toggleWishlistItem(id, nextVal);
+          const idx = data.wishlist.findIndex((w) => w.id === id);
+          if (idx >= 0) data.wishlist[idx] = updated;
+          notice = nextVal ? `✨ 愿望「${updated.title}」已达成！` : `已更新状态`;
+          if (nextVal) hooks.onCelebrate();
+          render();
+        } catch {
+          btn.disabled = false;
+          errorMsg = '需要登录恋人账号后才能修改愿望状态哦～';
+          render();
+        }
+      });
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-wdel]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.wdel!;
+        if (!window.confirm('确定要删除这条愿望吗？')) return;
+        btn.disabled = true;
+        try {
+          if (!isDemoMode()) await dataProvider.deleteWishlistItem(id);
+          data.wishlist = data.wishlist.filter((w) => w.id !== id);
+          notice = '已删除该条愿望';
+          render();
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '删除失败';
+          render();
+        }
+      });
+    });
+  };
+
+  render();
+}
+
+/* ==========================================================================
+   统一入口（6 大农场功能建筑 + 农舍快捷装扮入口）
+   ========================================================================== */
+
+export async function openHomeCustomizerModal(hooks: PanelHooks) {
+  const data = await loadAllFarmData();
+  openHomePanel(data, hooks, { openCustomizer: true });
+}
+
+export async function openLandmarkModal(landmark: Landmark, hooks: PanelHooks) {
+  const data = await loadAllFarmData();
+  switch (landmark.id) {
+    case 'home':
+      openHomePanel(data, hooks);
+      break;
+    case 'timeline':
+      openTimelinePanel(data, hooks);
+      break;
+    case 'diary':
+      openDiaryPanel(data, hooks);
+      break;
+    case 'gallery':
+      openGalleryPanel(data, hooks);
+      break;
+    case 'anniversaries':
+      openAnniversariesPanel(data, hooks);
+      break;
+    case 'wishlist':
+      openWishlistPanel(data, hooks);
+      break;
+  }
+}

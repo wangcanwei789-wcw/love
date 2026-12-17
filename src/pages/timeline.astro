@@ -1,7 +1,252 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import Icon from '@/components/Icon.astro';
 ---
 
-<BaseLayout title="时间线 | Love">
-  <!-- TODO: 恋爱时间线页面内容 -->
+<BaseLayout title="时间线" active="timeline" heading="我们的旅程" subtitle="一年四季，一步一个脚印">
+  <section class="tl" data-timeline>
+    <div class="loading sv-panel"><Icon name="sign" scale={2} /> 正在沿着小路回忆…</div>
+  </section>
 </BaseLayout>
+
+<script>
+  import { SITE_CONFIG } from '@/config/site';
+  import { loadTimeline } from '@/lib/data';
+  import { SEASON_ICON } from '@/lib/icons';
+  import { formatValleyDate, parseDate, seasonOf } from '@/lib/love-time';
+  import { emptyState, errorState, esc, icon, showSourceNotice } from '@/lib/ui';
+  import type { TimelineEvent } from '@/types/love';
+
+  const host = document.querySelector<HTMLElement>('[data-timeline]')!;
+  const startYear = SITE_CONFIG.startDate ? parseDate(SITE_CONFIG.startDate).getFullYear() : null;
+
+  function card(e: TimelineEvent, i: number): string {
+    const d = parseDate(e.date);
+    const season = seasonOf(d);
+    return `<article class="tl__item ${i % 2 ? 'is-right' : 'is-left'}" id="${esc(e.id)}">
+      <span class="tl__node" title="${esc(formatValleyDate(e.date))}">${icon(SEASON_ICON[season], 2)}</span>
+      <div class="tl__card sv-panel sv-panel--light">
+        ${e.coverUrl ? `<div class="tl__cover"><img src="${esc(e.coverUrl)}" alt="${esc(e.title)}" loading="lazy" /></div>` : ''}
+        <div class="tl__date">${esc(formatValleyDate(e.date))} · ${d.getFullYear()}</div>
+        <h3 class="tl__title">${esc(e.title)}</h3>
+        ${e.summary ? `<p class="tl__summary">${esc(e.summary)}</p>` : ''}
+        <div class="meta">
+          ${e.location ? `<span>${icon('pin', 1)}${esc(e.location)}</span>` : ''}
+        </div>
+        ${e.tags?.length ? `<div class="chips">${e.tags.map((t) => `<span class="sv-chip">${esc(t)}</span>`).join('')}</div>` : ''}
+      </div>
+    </article>`;
+  }
+
+  async function render() {
+    const { items, source, error } = await loadTimeline();
+    showSourceNotice(source);
+    if (source === 'error') {
+      host.innerHTML = `<div class="sv-panel">${errorState(error)}</div>`;
+      return;
+    }
+    if (!items.length) {
+      host.innerHTML = `<div class="sv-panel">${emptyState('小路上还没有脚印，去记录你们的第一个瞬间吧', 'sign')}</div>`;
+      return;
+    }
+
+    const sorted = [...items].sort((a, b) => b.date.localeCompare(a.date));
+    const groups = new Map<number, TimelineEvent[]>();
+    for (const e of sorted) {
+      const y = parseDate(e.date).getFullYear();
+      groups.set(y, [...(groups.get(y) ?? []), e]);
+    }
+
+    let i = 0;
+    let html = '<div class="tl__path" aria-hidden="true"></div>';
+    for (const [year, events] of groups) {
+      const nth = startYear ? year - startYear + 1 : null;
+      html += `<div class="tl__year"><span class="sv-title">${nth && nth > 0 ? `第 ${nth} 年` : year}</span><small>${year}</small></div>`;
+      html += events.map((e) => card(e, i++)).join('');
+    }
+    html += `<div class="tl__end">${icon('heart', 3)}<span>故事从这里开始</span></div>`;
+    host.innerHTML = html;
+
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }
+
+  render();
+</script>
+
+<style is:global>
+  .tl {
+    position: relative;
+    display: grid;
+    gap: 28px;
+    padding: 8px 0 12px;
+  }
+
+  .tl__path {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 28px;
+    transform: translateX(-50%);
+    background:
+      repeating-linear-gradient(180deg, transparent 0 26px, var(--dirt-dark) 26px 30px),
+      repeating-linear-gradient(90deg, var(--dirt) 0 12px, #b97a3e 12px 16px, var(--dirt) 16px 28px);
+    border-left: 4px solid var(--outline);
+    border-right: 4px solid var(--outline);
+    z-index: 0;
+  }
+
+  .tl__year {
+    position: relative;
+    z-index: 1;
+    justify-self: center;
+    display: grid;
+    justify-items: center;
+    padding: 8px 24px 6px;
+    background: var(--red);
+    border: 4px solid var(--outline);
+    box-shadow:
+      inset 0 4px 0 #ff6b6b,
+      inset 0 -4px 0 var(--red-deep),
+      5px 6px 0 rgba(40, 18, 4, 0.3);
+  }
+
+  .tl__year .sv-title {
+    font-size: 24px;
+    line-height: 1.2;
+  }
+
+  .tl__year small {
+    font-size: 12px;
+    color: #ffe0d0;
+  }
+
+  .tl__item {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr 64px 1fr;
+    align-items: start;
+  }
+
+  .tl__node {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-top: 18px;
+    background: var(--paper);
+    border: 4px solid var(--outline);
+    box-shadow: 3px 3px 0 rgba(40, 18, 4, 0.3);
+  }
+
+  .tl__card {
+    grid-row: 1;
+  }
+
+  .tl__item.is-left .tl__card {
+    grid-column: 1;
+  }
+
+  .tl__item.is-right .tl__card {
+    grid-column: 3;
+  }
+
+  .tl__card::after {
+    /* 指向小路的木桩 */
+    content: '';
+    position: absolute;
+    top: 30px;
+    width: 18px;
+    height: 8px;
+    background: var(--wood-lo);
+    border: 3px solid var(--outline);
+  }
+
+  .tl__item.is-left .tl__card::after {
+    right: -27px;
+  }
+
+  .tl__item.is-right .tl__card::after {
+    left: -27px;
+  }
+
+  .tl__cover {
+    margin: -4px -4px 12px;
+    border: 3px solid var(--outline);
+    background: var(--paper-3);
+    line-height: 0;
+  }
+
+  .tl__cover img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+
+  .tl__date {
+    display: inline-block;
+    padding: 0 8px;
+    font-size: 13px;
+    color: #fff3d0;
+    background: var(--wood-lo);
+    border: 2px solid var(--outline);
+  }
+
+  .tl__title {
+    margin: 8px 0 6px;
+    font-size: 22px;
+    font-weight: normal;
+    line-height: 1.3;
+  }
+
+  .tl__summary {
+    margin: 0 0 10px;
+  }
+
+  .tl__card .chips {
+    margin-top: 10px;
+  }
+
+  .tl__end {
+    position: relative;
+    z-index: 1;
+    justify-self: center;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 10px 18px;
+    background: var(--paper);
+    border: 4px solid var(--outline);
+    box-shadow: 5px 6px 0 rgba(40, 18, 4, 0.3);
+  }
+
+  @media (max-width: 720px) {
+    .tl__path {
+      left: 22px;
+    }
+    .tl__item {
+      grid-template-columns: 44px 1fr;
+      gap: 16px;
+    }
+    .tl__node {
+      grid-column: 1;
+    }
+    .tl__item.is-left .tl__card,
+    .tl__item.is-right .tl__card {
+      grid-column: 2;
+    }
+    .tl__item .tl__card::after {
+      left: -27px !important;
+      right: auto !important;
+    }
+    .tl__year,
+    .tl__end {
+      justify-self: start;
+      margin-left: 0;
+    }
+  }
+</style>

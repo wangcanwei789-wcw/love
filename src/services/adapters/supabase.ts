@@ -317,4 +317,9 @@ export class SupabaseProvider implements DataProvider {
     if (error) throw error;
     return mapWishlistRow(data);
   }
+
+  async deleteWishlistItem(id: RecordId): Promise<void> {
+    const { error } = await this.getClient().from('wishlist_items').delete().eq('id', id);
+    if (error) throw error;
+  }
 }

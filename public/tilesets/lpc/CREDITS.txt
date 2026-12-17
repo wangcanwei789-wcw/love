@@ -1,0 +1,82 @@
+# LPC (Liberated Pixel Cup) Pixel-Art Assets — Attribution & License
+
+The pixel-art tilesets, buildings, crops, props, trees, player character, and farm animals
+in `public/tilesets/lpc/` are open-source community assets sourced from OpenGameArt.org
+via the FreedomValley thematic pack (https://github.com/tchx84/FreedomValley).
+
+All assets are used under their respective open licenses (CC-BY-SA 3.0 / CC-BY 3.0 /
+CC-BY 4.0 / OGA-BY 3.0 / GNU GPL 3.0+).
+
+## Credits by Asset Pack
+
+1. **LPC Base Assets** (`grass.png`, `dirt.png`, `dirt2.png`, `watergrass.png`, `mountains.png`,
+   `bridges.png`, `house.png`, `country.png`, `victoria.png`, `chests.png`, `barrel.png`,
+   `buckets.png`, `castle_lightsources.png`)
+   - Authors: Lanea Zimmerman (Sharm), Daniel Armstrong (HughSpectrum)
+   - License: CC-BY-SA 3.0 / GPL 3.0 / OGA-BY 3.0
+   - Source: https://opengameart.org/content/liberated-pixel-cup-lpc-base-assets-sprites-map-tiles
+
+2. **LPC Farming Tilesets, Magic Animations and UI Elements** (`farming_fishing.png`,
+   `plants.png`, `plowed_soil.png`, `sand.png`, `tallgrass.png`, `wheat.png`, `reed.png`,
+   `fence.png`, `fence_alt.png`)
+   - Author: Daniel Eddeland
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+   - Source: https://opengameart.org/content/lpc-farming-tilesets-magic-animations-and-ui-elements
+
+3. **LPC Thatched-Roof Cottage** (`cottage.png`, `thatched-roof.png`)
+   - Authors: bluecarrot16, Lanea Zimmerman (Sharm), and LPC contributors
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+   - Source: https://opengameart.org/content/lpc-thatched-roof-cottage
+
+4. **LPC Windows & Doors** (`windows-doors.png`)
+   - Authors: bluecarrot16, Lanea Zimmerman (Sharm), Daniel Armstrong (HughSpectrum),
+     Casper Nilsson, Anamaris, Krusmira, Keith Karnage, Guido Bos, Talosaurus
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+   - Source: https://opengameart.org/content/lpc-windows-doors
+
+5. **LPC Trees** (`trees-green.png`, `trees-orange.png`, `trees-pale.png`, `trees-dead.png`)
+   - Authors: bluecarrot16, Lanea Zimmerman (Sharm), Leonard Pabin, Chris Phillips,
+     Barbara Rivera, Talosaurus, and LPC contributors
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+   - Source: https://opengameart.org/content/lpc-trees
+
+6. **LPC Rocks** (`rocks.png`, `rocks-snow.png`)
+   - Authors: bluecarrot16, Johann Charlot, Yar, Hyptosis, Evert, Lanea Zimmerman (Sharm),
+     Guillaume Lecollinet, Richard Kettering (Jetrel), Zachariah Husiar (Zabin),
+     Stephen Challener (Redshrike), Rayane Félix (RayaneFLX), Michele Bucelli (Buch)
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+   - Source: https://opengameart.org/content/lpc-rocks
+
+7. **LPC House Interior** (`interior.png`)
+   - Authors: Tuomo Untinen, Lanea Zimmerman (Sharm), Daniel Eddeland, Hyptosis,
+     Matthew Krohn, Johannes Sjölund
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+   - Source: https://opengameart.org/content/lpc-house-interior
+
+8. **LPC Woodshop** (`woodshop.png`)
+   - Author: bluecarrot16
+   - License: OGA-BY 3.0+ / CC-BY 3.0+ / GPL 2.0+
+   - Source: https://opengameart.org/content/lpc-woodshop
+
+9. **LPC Signposts, Graves, Clothesline and Scarecrow** (`signpost-outsidestuff.png`)
+   - Authors: LPC community contributors (FreedomValley pack)
+   - License: CC-BY-SA 3.0 / GNU GPL 3.0+
+
+10. **LPC Style Farm Animals** (`pig_walk.png`, `cow_walk.png`, `sheep_walk.png`, `chicken_walk.png`)
+    - Author: Daniel Eddeland
+    - License: CC-BY-SA 3.0 / GNU GPL 2.0+
+    - Source: https://opengameart.org/content/lpc-style-farm-animals
+
+11. **LPC Creatures — Shiba Inu Dog** (`shiba_dog.png`)
+    - Author: Sevarihk & LPC animal contributors
+    - License: CC-BY 4.0 / CC-BY-SA 3.0
+    - Source: https://opengameart.org/content/lpc-bears-deer-lions-and-more
+
+12. **LPC Universal Spritesheet Hero** (`hero.png`)
+    - Authors: Benjamin K. Smith (BenCreating), bluecarrot16, TheraHedwig, Evert,
+      MuffinElZangano, Durrani, Pierre Vigier (pvigier), ElizaWy, Matthew Krohn (makrohn),
+      Johannes Sjölund (wulax), Stephen Challener (Redshrike), Thane Brimhall (pennomi),
+      David Conway Jr. (JaidynReiman), Lanea Zimmerman (Sharm), Manuel Riecke (MrBeast),
+      laetissima, Joe White
+    - License: OGA-BY 3.0 / CC-BY-SA 3.0 / GNU GPL 3.0
+    - Source: https://sanderfrenken.github.io/Universal-LPC-Spritesheet-Character-Generator/

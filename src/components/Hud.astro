@@ -1,0 +1,82 @@
+---
+import Icon from '@/components/Icon.astro';
+---
+
+<div class="hud" data-hud>
+  <button class="hud__dial" type="button" data-hud-dial title="点击切换春夏秋冬">
+    <span class="hud__dial-ring" aria-hidden="true"></span>
+    <span data-hud-season-icon><Icon name="flower" scale={3} /></span>
+    <span class="hud__dial-hint" data-hud-season-name>春</span>
+  </button>
+  <div class="hud__info">
+    <div class="hud__date" data-hud-date>--</div>
+    <div class="hud__sep" aria-hidden="true"></div>
+    <div class="hud__time" data-hud-time>--:--</div>
+  </div>
+  <div class="hud__gold" title="在一起的天数">
+    <Icon name="heart" scale={1} />
+    <span class="hud__gold-label">第</span>
+    <span class="digits" data-hud-days><b>0</b></span>
+    <span class="hud__gold-label">天</span>
+  </div>
+</div>
+
+<script>
+  import { SITE_CONFIG } from '@/config/site';
+  import { iconSvg, SEASON_ICON, type Season } from '@/lib/icons';
+  import { dayNumber, seasonName, weekday } from '@/lib/love-time';
+
+  const SEASONS: Season[] = ['spring', 'summer', 'fall', 'winter'];
+  const root = document.documentElement;
+
+  function renderSeason() {
+    const season = (root.dataset.season as Season) || 'spring';
+    const host = document.querySelector('[data-hud-season-icon]');
+    if (host) host.innerHTML = iconSvg(SEASON_ICON[season] ?? 'flower', { scale: 3 });
+    const nameEl = document.querySelector('[data-hud-season-name]');
+    if (nameEl) nameEl.textContent = `${seasonName(season)}季`;
+    return season;
+  }
+
+  function tick() {
+    const now = new Date();
+    const season = renderSeason();
+    const date = document.querySelector('[data-hud-date]');
+    const time = document.querySelector('[data-hud-time]');
+    const days = document.querySelector('[data-hud-days]');
+    if (date) {
+      const fullDay = weekday(now).replace('周', '星期');
+      date.textContent = `${fullDay} ${now.getDate()}日`;
+    }
+    if (time) {
+      const h = now.getHours();
+      const period = h < 12 ? '上午' : h < 18 ? '下午' : '晚上';
+      const h12 = h % 12 || 12;
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      time.textContent = `${period} ${h12}:${mm}`;
+    }
+    if (days) {
+      const n = Math.max(0, dayNumber(SITE_CONFIG.startDate, now));
+      days.innerHTML = String(n)
+        .split('')
+        .map((d) => `<b>${d}</b>`)
+        .join('');
+    }
+    void season;
+  }
+
+  document.querySelector('[data-hud-dial]')?.addEventListener('click', () => {
+    const current = (root.dataset.season as Season) || 'spring';
+    const next = SEASONS[(SEASONS.indexOf(current) + 1) % SEASONS.length]!;
+    root.dataset.season = next;
+    try {
+      localStorage.setItem('love-season', next);
+    } catch {
+      /* ignore */
+    }
+    tick();
+  });
+
+  tick();
+  setInterval(tick, 20_000);
+</script>

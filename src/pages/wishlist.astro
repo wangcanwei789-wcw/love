@@ -1,0 +1,315 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Icon from '@/components/Icon.astro';
+---
+
+<BaseLayout title="愿望清单" active="wishlist" heading="愿望清单" subtitle="像社区中心的收集包一样，一个个把它们点亮">
+  <div class="stack">
+    <section class="sv-panel bundle-panel" data-progress>
+      <div class="loading"><Icon name="scroll" scale={2} /> 正在展开愿望卷轴…</div>
+    </section>
+
+    <div class="wish-bar" data-wish-filters>
+      <button class="sv-btn" type="button" data-filter="all" aria-pressed="true">全部</button>
+      <button class="sv-btn" type="button" data-filter="todo" aria-pressed="false">进行中</button>
+      <button class="sv-btn" type="button" data-filter="done" aria-pressed="false">已实现</button>
+    </div>
+
+    <div class="wish-toast" data-wish-toast hidden role="status"></div>
+
+    <section class="wish-list" data-wishlist>
+      <div class="loading sv-panel"><Icon name="star" scale={2} /> 加载中…</div>
+    </section>
+  </div>
+</BaseLayout>
+
+<script>
+  import { getAuthState, openAuthModal } from '@/lib/auth';
+  import { isDemoMode, loadWishlist } from '@/lib/data';
+  import { formatDate } from '@/lib/love-time';
+  import { emptyState, errorState, esc, icon, showSourceNotice } from '@/lib/ui';
+  import { dataProvider } from '@/services';
+  import type { WishlistItem } from '@/types/love';
+
+  const progressEl = document.querySelector<HTMLElement>('[data-progress]')!;
+  const listEl = document.querySelector<HTMLElement>('[data-wishlist]')!;
+  const filterBar = document.querySelector<HTMLElement>('[data-wish-filters]')!;
+  const toastEl = document.querySelector<HTMLElement>('[data-wish-toast]')!;
+
+  let items: WishlistItem[] = [];
+  let filter: 'all' | 'todo' | 'done' = 'all';
+  let toastTimer: number | undefined;
+
+  function showToast(msg: string) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, 2800);
+  }
+
+  function renderProgress() {
+    const total = items.length;
+    const done = items.filter((i) => i.completed).length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+
+    progressEl.innerHTML = `<div class="bundle__top">
+        <div class="bundle__title">
+          ${icon(done === total && total > 0 ? 'star' : 'scroll', 3)}
+          <div>
+            <h2>社区中心 · 愿望收集包</h2>
+            <p>${
+              total === 0
+                ? '还没有写下愿望'
+                : done === total
+                  ? '太棒了！所有愿望都已经点亮！'
+                  : `已点亮 ${done} / ${total} 个愿望，继续一起完成吧～`
+            }</p>
+          </div>
+        </div>
+        <div class="bundle__pct"><b>${pct}%</b></div>
+      </div>
+      <div class="bundle__bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="bundle__fill" style="width:${pct}%"></div>
+      </div>`;
+  }
+
+  function renderList() {
+    const visible = items.filter((item) => {
+      if (filter === 'todo') return !item.completed;
+      if (filter === 'done') return item.completed;
+      return true;
+    });
+
+    // 未完成在前，已完成在后
+    const ordered = [...visible].sort((a, b) => Number(a.completed) - Number(b.completed));
+
+    if (!ordered.length) {
+      const msg =
+        filter === 'done'
+          ? '还没有已实现的愿望，快去完成第一个吧'
+          : filter === 'todo'
+            ? '所有愿望都实现啦！'
+            : '卷轴还是空的，写下你们想一起做的事吧';
+      listEl.innerHTML = `<div class="sv-panel">${emptyState(msg, 'scroll')}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = ordered
+      .map(
+        (w) => `<article class="wish-card sv-panel sv-panel--light${w.completed ? ' is-done' : ''}" data-wish-id="${esc(w.id)}">
+          <button class="wish-check" type="button" data-toggle="${esc(w.id)}" aria-pressed="${w.completed}" aria-label="${
+            w.completed ? '标记为未完成' : '标记为已实现'
+          }">
+            ${w.completed ? icon('check', 2) : ''}
+          </button>
+          <div class="wish-body">
+            <h3>${esc(w.title)}</h3>
+            ${w.note ? `<p>${esc(w.note)}</p>` : ''}
+            <div class="meta">
+              ${
+                w.completed && w.completedAt
+                  ? `<span>${icon('star', 1)} 实现于 ${esc(formatDate(w.completedAt))}</span>`
+                  : `<span>${icon('exclaim', 1)} 等待一起实现</span>`
+              }
+            </div>
+          </div>
+          <span class="sv-chip ${w.completed ? '' : 'sv-chip--wood'}">${w.completed ? '已达成' : '进行中'}</span>
+        </article>`
+      )
+      .join('');
+
+    listEl.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.toggle!;
+        const target = items.find((w) => w.id === id);
+        if (!target) return;
+        const nextCompleted = !target.completed;
+
+        if (isDemoMode()) {
+          target.completed = nextCompleted;
+          target.completedAt = nextCompleted ? new Date().toISOString() : undefined;
+          renderProgress();
+          renderList();
+          showToast(nextCompleted ? `✨ 示例预览：点亮了「${target.title}」！` : `已恢复「${target.title}」为进行中`);
+          return;
+        }
+
+        if (!getAuthState().canEdit) {
+          openAuthModal();
+          return;
+        }
+
+        btn.disabled = true;
+        try {
+          const updated = await dataProvider.toggleWishlistItem(id, nextCompleted);
+          items = items.map((w) => (w.id === id ? updated : w));
+          renderProgress();
+          renderList();
+          showToast(nextCompleted ? `✨ 愿望「${updated.title}」已达成！` : `已更新「${updated.title}」状态`);
+        } catch {
+          btn.disabled = false;
+          showToast('需要登录恋人账号后才能修改愿望状态哦～');
+        }
+      });
+    });
+  }
+
+  filterBar.querySelectorAll<HTMLButtonElement>('[data-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      filter = (btn.dataset.filter as 'all' | 'todo' | 'done') ?? 'all';
+      filterBar.querySelectorAll<HTMLButtonElement>('[data-filter]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      renderList();
+    });
+  });
+
+  async function init() {
+    const res = await loadWishlist();
+    showSourceNotice(res.source);
+    if (res.source === 'error') {
+      progressEl.innerHTML = errorState(res.error);
+      listEl.innerHTML = '';
+      return;
+    }
+    items = res.items.map((x) => ({ ...x }));
+    renderProgress();
+    renderList();
+  }
+
+  init();
+</script>
+
+<style is:global>
+  .bundle__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .bundle__title {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .bundle__title h2 {
+    margin: 0 0 4px;
+    font-size: 24px;
+    font-weight: normal;
+  }
+
+  .bundle__title p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+
+  .bundle__pct {
+    padding: 6px 14px;
+    background: var(--paper-2);
+    border: 3px solid var(--wood-lo);
+  }
+
+  .bundle__pct b {
+    font-weight: normal;
+    font-size: 26px;
+    color: var(--green-deep);
+  }
+
+  .bundle__bar {
+    height: 22px;
+    padding: 3px;
+    background: #5a3216;
+    border: 3px solid var(--outline);
+    box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.35);
+  }
+
+  .bundle__fill {
+    height: 100%;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 14px, rgba(255, 255, 255, 0.2) 14px 16px),
+      linear-gradient(#9ae04a, var(--green) 60%, var(--green-deep));
+    transition: width 0.25s steps(6);
+  }
+
+  .wish-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .wish-toast {
+    width: fit-content;
+    margin: -8px auto 0;
+    padding: 6px 14px;
+    font-size: 14px;
+    color: var(--outline);
+    background: #fff6a8;
+    border: 3px solid var(--outline);
+    box-shadow: 4px 4px 0 rgba(40, 18, 4, 0.25);
+  }
+
+  .wish-list {
+    display: grid;
+    gap: 14px;
+  }
+
+  .wish-card {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: start;
+    gap: 14px;
+    background: #fff7e2;
+  }
+
+  .wish-card.is-done {
+    background: #f0f7dc;
+    border-color: var(--green-deep);
+  }
+
+  .wish-card.is-done .wish-body h3 {
+    text-decoration: line-through;
+    color: var(--ink-soft);
+  }
+
+  .wish-check {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    margin-top: 2px;
+    padding: 0;
+    cursor: pointer;
+    background: #fffdf4;
+    border: 3px solid var(--outline);
+    box-shadow: inset 2px 2px 0 var(--paper-3);
+  }
+
+  .wish-check:hover {
+    background: #ffe9b8;
+  }
+
+  .wish-card.is-done .wish-check {
+    background: #dff3b5;
+  }
+
+  .wish-body h3 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: normal;
+    line-height: 1.3;
+  }
+
+  .wish-body p {
+    margin: 0 0 8px;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+</style>

@@ -1,23 +1,126 @@
 ---
-import { SITE_CONFIG } from '@/config/site';
+import '@/styles/global.css';
+import Hotbar from '@/components/Hotbar.astro';
+import Hud from '@/components/Hud.astro';
+import Icon from '@/components/Icon.astro';
+import Scene from '@/components/Scene.astro';
+import { SITE_CONFIG, withBase, type NavKey } from '@/config/site';
 
 interface Props {
   title?: string;
   description?: string;
+  active?: NavKey;
+  /** 页面标题木牌 */
+  heading?: string;
+  subtitle?: string;
+  /** 全屏沉浸模式（首页星露谷大地图） */
+  immersive?: boolean;
 }
 
-const { title = SITE_CONFIG.title, description = SITE_CONFIG.description } = Astro.props;
+const {
+  title,
+  description = SITE_CONFIG.description,
+  active,
+  heading,
+  subtitle,
+  immersive = false,
+} = Astro.props;
+const fullTitle = title ? `${title} · ${SITE_CONFIG.title}` : SITE_CONFIG.title;
+const fontUrl = withBase('/fonts/fusion-pixel-12px-zh_hans.woff2');
+const fontFace = `@font-face{font-family:'Fusion Pixel';src:url('${fontUrl}') format('woff2');font-display:swap;}`;
 ---
 
 <!doctype html>
-<html lang={SITE_CONFIG.lang}>
+<html lang={SITE_CONFIG.lang} data-season="spring" data-daytime="day">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <title>{title}</title>
+    <meta name="theme-color" content="#d0782a" />
+    <title>{fullTitle}</title>
+    <link rel="preload" href={fontUrl} as="font" type="font/woff2" crossorigin />
+    <style is:inline set:html={fontFace} />
+    <script is:inline>
+      // 尽早根据真实日期设置季节与昼夜，避免闪烁；?season=winter&time=night 可预览
+      (function () {
+        var d = new Date();
+        var m = d.getMonth();
+        var h = d.getHours();
+        var s = m >= 2 && m <= 4 ? 'spring' : m >= 5 && m <= 7 ? 'summer' : m >= 8 && m <= 10 ? 'fall' : 'winter';
+        var t = h >= 19 || h < 6 ? 'night' : h >= 17 ? 'dusk' : 'day';
+        try {
+          var saved = localStorage.getItem('love-season');
+          if (saved) s = saved;
+        } catch (e) {}
+        var q = new URLSearchParams(location.search);
+        if (q.get('season')) s = q.get('season');
+        if (q.get('time')) t = q.get('time');
+        document.documentElement.dataset.season = s;
+        document.documentElement.dataset.daytime = t;
+      })();
+    </script>
   </head>
-  <body>
-    <slot />
+  <body class:list={[{ 'is-immersive': immersive }]}>
+    {
+      immersive ? (
+        <slot />
+      ) : (
+        <>
+          <Scene />
+
+          <div class="page">
+            <header class="topbar">
+              <div class="topbar__left">
+                <a class="brand" href={withBase('/')}>
+                  <Icon name="heart" scale={2} />
+                  <span>{SITE_CONFIG.farmName}</span>
+                </a>
+                <button class="sv-btn topbar__auth" type="button" data-auth-btn>
+                  <Icon name="heart-empty" scale={1} />
+                  <span>恋人登录</span>
+                </button>
+              </div>
+              <Hud />
+            </header>
+
+            {heading && (
+              <div class="page-head">
+                <div class="sv-sign">
+                  <h1 class="sv-title">{heading}</h1>
+                  {subtitle && <p>{subtitle}</p>}
+                </div>
+              </div>
+            )}
+
+            <div data-source-notice />
+
+            <div class="page-edit-bar" data-subpage-manage={active} hidden />
+
+            <main>
+              <slot />
+            </main>
+
+            <footer class="footer">
+              <span data-footer-p1>{SITE_CONFIG.couple.me}</span> & <span data-footer-p2>{SITE_CONFIG.couple.you}</span> 的小农场 · 按数字键 1-6 快速切换 · 像素字体
+              <a href={withBase('/fonts/OFL-fusion-pixel.txt')}>Fusion Pixel</a>
+            </footer>
+          </div>
+
+          <Hotbar active={active} />
+          <script>
+            import { mountAuthButton, subscribeAuth } from '@/lib/auth';
+            import { mountSubpageManageBar } from '@/lib/subpage-manage';
+            mountAuthButton(document.querySelector<HTMLButtonElement>('[data-auth-btn]'));
+            mountSubpageManageBar(document.querySelector<HTMLElement>('[data-subpage-manage]'));
+            const f1 = document.querySelector<HTMLElement>('[data-footer-p1]');
+            const f2 = document.querySelector<HTMLElement>('[data-footer-p2]');
+            subscribeAuth((st) => {
+              if (f1) f1.textContent = st.profiles.p1.displayName;
+              if (f2) f2.textContent = st.profiles.p2.displayName;
+            });
+          </script>
+        </>
+      )
+    }
   </body>
 </html>

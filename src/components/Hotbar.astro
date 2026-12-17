@@ -1,0 +1,43 @@
+---
+import Icon from '@/components/Icon.astro';
+import { NAV_ITEMS, withBase, type NavKey } from '@/config/site';
+import type { IconName } from '@/lib/icons';
+
+interface Props {
+  active?: NavKey;
+}
+
+const { active } = Astro.props;
+const emptySlots = 12 - NAV_ITEMS.length;
+---
+
+<nav class="hotbar" aria-label="主导航">
+  {
+    NAV_ITEMS.map((item, i) => (
+      <a
+        class:list={['hotbar__slot', { 'is-active': item.key === active }]}
+        href={withBase(item.href)}
+        aria-current={item.key === active ? 'page' : undefined}
+        aria-label={item.label}
+        data-hotkey={i + 1}
+      >
+        <span class="hotbar__num">{i + 1}</span>
+        <Icon name={item.icon as IconName} scale={3} />
+        <span class="hotbar__tip">{item.label}</span>
+      </a>
+    ))
+  }
+  {Array.from({ length: emptySlots }, () => <span class="hotbar__slot hotbar__slot--empty" aria-hidden="true" />)}
+</nav>
+
+<script>
+  // 像游戏一样，用数字键 1-6 切换页面
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    if (document.querySelector('dialog[open]')) return;
+    const link = document.querySelector<HTMLAnchorElement>(`.hotbar [data-hotkey="${e.key}"]`);
+    if (link) link.click();
+  });
+</script>

@@ -85,4 +85,8 @@ export class GitHubIssuesProvider implements DataProvider {
   async toggleWishlistItem(_id: RecordId, _completed: boolean): Promise<WishlistItem> {
     return notImplemented('toggleWishlistItem');
   }
+
+  async deleteWishlistItem(_id: RecordId): Promise<void> {
+    return notImplemented('deleteWishlistItem');
+  }
 }
