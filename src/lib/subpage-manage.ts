@@ -1,10 +1,13 @@
 /**
- * 独立全屏子页面（时间线 / 日记 / 相册 / 纪念日 / 愿望清单）的登录后快速新增弹窗：
- * 让双方无论在农场地图内还是在全屏页面都能直接写日记、传照片、记瞬间与许愿望。
+ * 独立全屏子页面（时间线 / 日记 / 纪念日 / 愿望清单）的登录后快速新增弹窗：
+ * 让双方无论在农场地图内还是在全屏页面都能直接写日记、记瞬间与许愿望。
+ * （相册子页面自带完整的照片集管理与上传工具栏）
  */
 import type { NavKey } from '@/config/site';
 import { getAuthState, subscribeAuth } from '@/lib/auth';
-import { isDemoMode } from '@/lib/data';
+import { mountTimelineCoverPicker, type CoverPickerHandle } from '@/lib/cover-picker';
+import { isDemoMode, loadPhotoAlbums, loadPhotos } from '@/lib/data';
+import { sortAlbumsList, sortPhotosList } from '@/lib/gallery-view';
 import { uploadPhotoFile } from '@/lib/supabase';
 import { esc, icon, openModal } from '@/lib/ui';
 import { dataProvider } from '@/services';
@@ -24,7 +27,6 @@ function parseTags(raw: string): string[] {
 const LABELS: Partial<Record<NavKey, { btn: string; title: string }>> = {
   timeline: { btn: '+ 记录新瞬间', title: '记录时间线新瞬间' },
   diary: { btn: '+ 写一封新信', title: '写一封寄给 TA 的信' },
-  gallery: { btn: '+ 上传新照片', title: '上传照片到相册' },
   anniversaries: { btn: '+ 添加纪念日', title: '添加新纪念日' },
   wishlist: { btn: '+ 许下新愿望', title: '写下新的共同愿望' },
 };
@@ -34,10 +36,23 @@ function openQuickCreateModal(kind: NavKey) {
   if (!meta) return;
   const st = getAuthState();
   const defaultAuthor = st.member?.displayName ?? st.profiles[st.activeSlot].displayName;
-  const dialog = openModal('', { wide: false });
+  const dialog = openModal('', { wide: kind === 'timeline' });
   const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+  let coverPicker: CoverPickerHandle | null = null;
+
+  dialog.addEventListener(
+    'close',
+    () => {
+      coverPicker?.destroy();
+      coverPicker = null;
+    },
+    { once: true }
+  );
 
   const renderForm = (errorMsg = '') => {
+    coverPicker?.destroy();
+    coverPicker = null;
+
     let fields = '';
     if (kind === 'timeline') {
       fields = `
@@ -49,7 +64,10 @@ function openQuickCreateModal(kind: NavKey) {
           <label class="sv-field"><span>地点</span><input type="text" name="location" /></label>
           <label class="sv-field"><span>标签</span><input type="text" name="tags" placeholder="空格分隔" /></label>
         </div>
-        <label class="sv-field"><span>封面图片（可选）</span><input type="file" name="coverFile" accept="image/*" /></label>
+        <div class="sv-field">
+          <span>封面图片（可选 · 可从相册选取或本地上传）</span>
+          <div data-quick-cover-picker></div>
+        </div>
         <label class="sv-field"><span>记录内容</span><textarea name="summary"></textarea></label>`;
     } else if (kind === 'diary') {
       fields = `
@@ -73,17 +91,6 @@ function openQuickCreateModal(kind: NavKey) {
         </div>
         <label class="sv-field"><span>标签</span><input type="text" name="tags" placeholder="空格分隔" /></label>
         <label class="sv-field"><span>正文 *</span><textarea name="content" required></textarea></label>`;
-    } else if (kind === 'gallery') {
-      fields = `
-        <label class="sv-field"><span>选择本地照片（≤10MB）*</span><input type="file" name="photoFile" accept="image/*" required /></label>
-        <div class="sv-field-row">
-          <label class="sv-field"><span>配文</span><input type="text" name="caption" /></label>
-          <label class="sv-field"><span>拍摄日期</span><input type="date" name="takenAt" value="${todayIso()}" /></label>
-        </div>
-        <div class="sv-field-row">
-          <label class="sv-field"><span>地点</span><input type="text" name="location" /></label>
-          <label class="sv-field"><span>相册分组</span><input type="text" name="album" /></label>
-        </div>`;
     } else if (kind === 'anniversaries') {
       fields = `
         <div class="sv-field-row">
@@ -110,6 +117,24 @@ function openQuickCreateModal(kind: NavKey) {
         </div>
       </form>`;
 
+    if (kind === 'timeline') {
+      const pickerHost = host.querySelector<HTMLElement>('[data-quick-cover-picker]');
+      if (pickerHost) {
+        coverPicker = mountTimelineCoverPicker({
+          host: pickerHost,
+          photos: [],
+          albums: [],
+          loadGallery: async () => {
+            const [pRes, aRes] = await Promise.all([loadPhotos(), loadPhotoAlbums()]);
+            return {
+              photos: pRes.source === 'error' ? [] : sortPhotosList(pRes.items),
+              albums: aRes.source === 'error' ? [] : sortAlbumsList(aRes.items),
+            };
+          },
+        });
+      }
+    }
+
     const form = host.querySelector<HTMLFormElement>('[data-quick-form]');
     form?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -125,10 +150,12 @@ function openQuickCreateModal(kind: NavKey) {
       }
       try {
         if (kind === 'timeline') {
-          const file = fd.get('coverFile') as File | null;
+          const sel = coverPicker?.getSelection();
           let coverUrl: string | undefined;
-          if (file && file.size > 0) {
-            coverUrl = (await uploadPhotoFile(file, 'timeline')).publicUrl;
+          if (sel?.mode === 'gallery' && sel.galleryUrl) {
+            coverUrl = sel.galleryUrl;
+          } else if (sel?.mode === 'upload' && sel.file && sel.file.size > 0) {
+            coverUrl = (await uploadPhotoFile(sel.file, 'timeline')).publicUrl;
           }
           await dataProvider.createTimelineEvent({
             title: String(fd.get('title') ?? '').trim(),
@@ -146,18 +173,6 @@ function openQuickCreateModal(kind: NavKey) {
             mood: String(fd.get('mood') ?? '').trim() || undefined,
             content: String(fd.get('content') ?? '').trim(),
             tags: parseTags(String(fd.get('tags') ?? '')),
-          });
-        } else if (kind === 'gallery') {
-          const file = fd.get('photoFile') as File | null;
-          if (!file || file.size === 0) throw new Error('请选择要上传的照片');
-          const uploaded = await uploadPhotoFile(file, 'gallery');
-          await dataProvider.createPhoto({
-            url: uploaded.publicUrl,
-            storagePath: uploaded.storagePath,
-            caption: String(fd.get('caption') ?? '').trim() || undefined,
-            takenAt: String(fd.get('takenAt') ?? '').trim() || undefined,
-            location: String(fd.get('location') ?? '').trim() || undefined,
-            album: String(fd.get('album') ?? '').trim() || undefined,
           });
         } else if (kind === 'anniversaries') {
           await dataProvider.createAnniversary({

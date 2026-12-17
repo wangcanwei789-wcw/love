@@ -1,7 +1,13 @@
-import type { DataProvider } from '@/services/provider';
+import type {
+  DataProvider,
+  PhotoAlbumInput,
+  PhotoAlbumUpdate,
+  TimelineEventUpdate,
+} from '@/services/provider';
 import type {
   Anniversary,
   DiaryEntry,
+  PhotoAlbum,
   PhotoItem,
   RecordId,
   TimelineEvent,
@@ -34,6 +40,10 @@ export class GitHubIssuesProvider implements DataProvider {
     return notImplemented('createTimelineEvent');
   }
 
+  async updateTimelineEvent(_id: RecordId, _patch: TimelineEventUpdate): Promise<TimelineEvent> {
+    return notImplemented('updateTimelineEvent');
+  }
+
   async deleteTimelineEvent(_id: RecordId): Promise<void> {
     return notImplemented('deleteTimelineEvent');
   }
@@ -50,12 +60,36 @@ export class GitHubIssuesProvider implements DataProvider {
     return notImplemented('deleteDiaryEntry');
   }
 
+  async listPhotoAlbums(): Promise<PhotoAlbum[]> {
+    return notImplemented('listPhotoAlbums');
+  }
+
+  async createPhotoAlbum(_input: PhotoAlbumInput): Promise<PhotoAlbum> {
+    return notImplemented('createPhotoAlbum');
+  }
+
+  async updatePhotoAlbum(_id: RecordId, _patch: PhotoAlbumUpdate): Promise<PhotoAlbum> {
+    return notImplemented('updatePhotoAlbum');
+  }
+
+  async deletePhotoAlbum(_id: RecordId): Promise<void> {
+    return notImplemented('deletePhotoAlbum');
+  }
+
   async listPhotos(): Promise<PhotoItem[]> {
     return notImplemented('listPhotos');
   }
 
   async createPhoto(_input: Omit<PhotoItem, 'id' | 'createdAt'>): Promise<PhotoItem> {
     return notImplemented('createPhoto');
+  }
+
+  async movePhotos(
+    _ids: RecordId[],
+    _albumId: RecordId | null,
+    _albumName?: string | null
+  ): Promise<PhotoItem[]> {
+    return notImplemented('movePhotos');
   }
 
   async deletePhoto(_id: RecordId): Promise<void> {

@@ -33,11 +33,14 @@ import {
   isDemoMode,
   loadAnniversaries,
   loadDiary,
+  loadPhotoAlbums,
   loadPhotos,
   loadTimeline,
   loadWishlist,
   type DataSource,
 } from '@/lib/data';
+import { mountTimelineCoverPicker, type CoverPickerHandle } from '@/lib/cover-picker';
+import { mountGalleryController, sortAlbumsList, sortPhotosList } from '@/lib/gallery-view';
 import { iconSvg, moodIcon, SEASON_ICON, type IconName } from '@/lib/icons';
 import {
   autoMilestones,
@@ -62,6 +65,7 @@ import type {
   CharacterProfile,
   ChatMessage,
   DiaryEntry,
+  PhotoAlbum,
   PhotoItem,
   TimelineEvent,
   WishlistItem,
@@ -73,6 +77,7 @@ export interface FarmDataCache {
   timeline: TimelineEvent[];
   diary: DiaryEntry[];
   photos: PhotoItem[];
+  photoAlbums: PhotoAlbum[];
   anniversaries: Anniversary[];
   wishlist: WishlistItem[];
 }
@@ -113,10 +118,6 @@ function sortDiary(list: DiaryEntry[]): DiaryEntry[] {
   return [...list].sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function sortPhotos(list: PhotoItem[]): PhotoItem[] {
-  return [...list].sort((a, b) => (b.takenAt ?? b.createdAt).localeCompare(a.takenAt ?? a.createdAt));
-}
-
 export function invalidateFarmDataCache(): void {
   cachePromise = null;
   cachedData = null;
@@ -129,15 +130,17 @@ export async function loadAllFarmData(): Promise<FarmDataCache> {
       loadTimeline(),
       loadDiary(),
       loadPhotos(),
+      loadPhotoAlbums(),
       loadAnniversaries(),
       loadWishlist(),
-    ]).then(([tl, di, ph, an, wi]) => {
+    ]).then(([tl, di, ph, al, an, wi]) => {
       showSourceNotice(tl.source);
       cachedData = {
         source: tl.source,
         timeline: sortTimeline(tl.items),
         diary: sortDiary(di.items),
-        photos: sortPhotos(ph.items),
+        photos: sortPhotosList(ph.items),
+        photoAlbums: al.source === 'error' ? [] : sortAlbumsList(al.items),
         anniversaries: [...an.items],
         wishlist: wi.items.map((x) => ({ ...x })),
       };
@@ -881,20 +884,108 @@ function openHomePanel(data: FarmDataCache, hooks: PanelHooks, opts: { openCusto
 }
 
 /* ==========================================================================
-   2. 爷爷的神龛 · 时间线（支持登录后新增/删除）
+   2. 爷爷的神龛 · 时间线（支持登录后新增/删除 + 从相册选取封面）
    ========================================================================== */
 
 function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
   let showForm = false;
+  let editingCoverEventId: string | null = null;
   let notice = '';
   let errorMsg = '';
+  let activeCoverPicker: CoverPickerHandle | null = null;
 
   const dialog = openModal('', { wide: true });
   bindDialogLifecycle(dialog, '爷爷的神龛 · 时间线', hooks);
+  dialog.addEventListener(
+    'close',
+    () => {
+      activeCoverPicker?.destroy();
+      activeCoverPicker = null;
+    },
+    { once: true }
+  );
 
   const render = () => {
+    activeCoverPicker?.destroy();
+    activeCoverPicker = null;
+
     const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
     const st = getAuthState();
+
+    // 正在为已有时间线瞬间选择/更换封面
+    if (st.canEdit && editingCoverEventId) {
+      const targetEv = data.timeline.find((x) => x.id === editingCoverEventId);
+      if (!targetEv) {
+        editingCoverEventId = null;
+      } else {
+        host.innerHTML = `<div class="mp-head">
+            <button class="sv-btn" type="button" data-tl-cover-back>‹ 返回时间线</button>
+            <div class="mp-head__title">${icon('frame', 2)}<h2>为「${esc(targetEv.title)}」选封面</h2></div>
+          </div>
+          ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
+          <div data-tl-edit-cover-picker></div>
+          <div class="sv-auth-actions" style="margin-top:14px">
+            <button class="sv-btn" type="button" data-tl-cover-back>取消</button>
+            <button class="sv-btn sv-btn--primary" type="button" data-tl-cover-save>保存封面</button>
+          </div>`;
+
+        const pickerHost = host.querySelector<HTMLElement>('[data-tl-edit-cover-picker]')!;
+        activeCoverPicker = mountTimelineCoverPicker({
+          host: pickerHost,
+          photos: data.photos,
+          albums: data.photoAlbums,
+          initialUrl: targetEv.coverUrl,
+        });
+
+        host.querySelectorAll('[data-tl-cover-back]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            editingCoverEventId = null;
+            errorMsg = '';
+            render();
+          });
+        });
+
+        host.querySelector<HTMLButtonElement>('[data-tl-cover-save]')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget as HTMLButtonElement;
+          btn.disabled = true;
+          btn.textContent = '保存中…';
+          errorMsg = '';
+          try {
+            const sel = activeCoverPicker?.getSelection();
+            let nextCoverUrl: string | null = null;
+            if (sel?.mode === 'gallery' && sel.galleryUrl) {
+              nextCoverUrl = sel.galleryUrl;
+            } else if (sel?.mode === 'upload' && sel.file && sel.file.size > 0) {
+              nextCoverUrl = isDemoMode()
+                ? URL.createObjectURL(sel.file)
+                : (await uploadPhotoFile(sel.file, 'timeline')).publicUrl;
+            }
+
+            if (isDemoMode()) {
+              data.timeline = data.timeline.map((x) =>
+                x.id === targetEv.id ? { ...x, coverUrl: nextCoverUrl ?? undefined } : x
+              );
+            } else {
+              const updated = await dataProvider.updateTimelineEvent(targetEv.id, {
+                coverUrl: nextCoverUrl,
+              });
+              data.timeline = data.timeline.map((x) => (x.id === targetEv.id ? updated : x));
+            }
+            editingCoverEventId = null;
+            notice = nextCoverUrl
+              ? `🖼️ 已更新「${targetEv.title}」的封面图片`
+              : `已清除「${targetEv.title}」的封面图片`;
+            hooks.onCelebrate();
+            render();
+          } catch (err) {
+            errorMsg = err instanceof Error ? err.message : '更新封面失败';
+            render();
+          }
+        });
+        return;
+      }
+    }
+
     const startYear = SITE_CONFIG.startDate ? parseDate(SITE_CONFIG.startDate).getFullYear() : null;
     const groups = new Map<number, TimelineEvent[]>();
     for (const e of data.timeline) {
@@ -925,10 +1016,10 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
                 <input type="text" name="tags" placeholder="约会 旅行 纪念" />
               </label>
             </div>
-            <label class="sv-field">
-              <span>封面图片（可选，支持直接上传）</span>
-              <input type="file" name="coverFile" accept="image/*" />
-            </label>
+            <div class="sv-field">
+              <span>封面图片（可选 · 支持从相册选取已上传照片或本地上传）</span>
+              <div data-tl-create-cover-picker></div>
+            </div>
             <label class="sv-field">
               <span>记录内容</span>
               <textarea name="summary" placeholder="写下那天发生的小故事…"></textarea>
@@ -955,7 +1046,14 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
               <div class="mp-tl-card__body">
                 <div class="mp-tl-card__date">
                   <span>${esc(formatValleyDate(e.date))} · ${d.getFullYear()}</span>
-                  ${st.canEdit ? `<button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-tl-del="${esc(e.id)}">删除</button>` : ''}
+                  ${
+                    st.canEdit
+                      ? `<span class="mp-tl-card__ops">
+                          <button class="sv-btn sv-btn--sm" type="button" data-tl-edit-cover="${esc(e.id)}">${e.coverUrl ? '换封面' : '选封面'}</button>
+                          <button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-tl-del="${esc(e.id)}">删除</button>
+                        </span>`
+                      : ''
+                  }
                 </div>
                 <h3>${esc(e.title)}</h3>
                 ${e.coverUrl ? `<img class="mp-tl-card__cover" src="${esc(e.coverUrl)}" alt="${esc(e.title)}" loading="lazy" />` : ''}
@@ -981,6 +1079,17 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
       ${formHtml}
       ${body}`;
 
+    if (st.canEdit && showForm) {
+      const pickerHost = host.querySelector<HTMLElement>('[data-tl-create-cover-picker]');
+      if (pickerHost) {
+        activeCoverPicker = mountTimelineCoverPicker({
+          host: pickerHost,
+          photos: data.photos,
+          albums: data.photoAlbums,
+        });
+      }
+    }
+
     host.querySelector('[data-tl-toggle]')?.addEventListener('click', () => {
       showForm = !showForm;
       notice = '';
@@ -1001,7 +1110,6 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
       const location = String(fd.get('location') ?? '').trim() || undefined;
       const summary = String(fd.get('summary') ?? '').trim() || undefined;
       const tags = parseTags(String(fd.get('tags') ?? ''));
-      const file = fd.get('coverFile') as File | null;
       if (!title || !date) return;
 
       const submitBtn = form.querySelector<HTMLButtonElement>('[data-tl-submit]');
@@ -1012,12 +1120,15 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
       errorMsg = '';
 
       try {
+        const sel = activeCoverPicker?.getSelection();
         let coverUrl: string | undefined;
-        if (file && file.size > 0) {
+        if (sel?.mode === 'gallery' && sel.galleryUrl) {
+          coverUrl = sel.galleryUrl;
+        } else if (sel?.mode === 'upload' && sel.file && sel.file.size > 0) {
           if (isDemoMode()) {
-            coverUrl = URL.createObjectURL(file);
+            coverUrl = URL.createObjectURL(sel.file);
           } else {
-            const uploaded = await uploadPhotoFile(file, 'timeline');
+            const uploaded = await uploadPhotoFile(sel.file, 'timeline');
             coverUrl = uploaded.publicUrl;
           }
         }
@@ -1053,6 +1164,15 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
         errorMsg = err instanceof Error ? err.message : '保存瞬间失败';
         render();
       }
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-tl-edit-cover]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editingCoverEventId = btn.dataset.tlEditCover ?? null;
+        notice = '';
+        errorMsg = '';
+        render();
+      });
     });
 
     host.querySelectorAll<HTMLButtonElement>('[data-tl-del]').forEach((btn) => {
@@ -1323,259 +1443,40 @@ function openDiaryPanel(data: FarmDataCache, hooks: PanelHooks, opts: { startCom
 }
 
 /* ==========================================================================
-   4. 玻璃温室 · 相册 & 灯箱（支持登录后上传与删除）
+   4. 玻璃温室 · 相册照片集 & 灯箱（支持照片集管理、照片自由移动、上传与删除）
    ========================================================================== */
 
 function openGalleryPanel(data: FarmDataCache, hooks: PanelHooks) {
-  let activeAlbum = 'ALL';
-  let lightboxIdx: number | null = null;
-  let showUpload = false;
-  let notice = '';
-  let errorMsg = '';
-
   const dialog = openModal('', { wide: true });
   bindDialogLifecycle(dialog, '玻璃温室 · 农场照片墙', hooks);
 
-  const getVisible = () =>
-    activeAlbum === 'ALL' ? data.photos : data.photos.filter((p) => p.album === activeAlbum);
-
-  const onKey = (e: KeyboardEvent) => {
-    if (lightboxIdx === null || !dialog.open) return;
-    const vis = getVisible();
-    if (!vis.length) return;
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      lightboxIdx = (lightboxIdx - 1 + vis.length) % vis.length;
-      render();
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      lightboxIdx = (lightboxIdx + 1) % vis.length;
-      render();
-    }
-  };
-  window.addEventListener('keydown', onKey);
-  dialog.addEventListener('close', () => window.removeEventListener('keydown', onKey), { once: true });
-
-  const render = () => {
-    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
-    const st = getAuthState();
-    const vis = getVisible();
-
-    if (lightboxIdx !== null && vis[lightboxIdx]) {
-      const p = vis[lightboxIdx]!;
-      host.innerHTML = `<div class="mp-head">
-          <button class="sv-btn" type="button" data-gal-back>‹ 返回相册</button>
-          <div class="mp-head__actions">
-            <span class="mp-counter">${lightboxIdx + 1} / ${vis.length}</span>
-            ${st.canEdit ? `<button class="sv-btn sv-btn--danger mp-head__link" type="button" data-gal-del>删除照片</button>` : ''}
-          </div>
-        </div>
-        ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
-        <div class="mp-lb">
-          <div class="mp-lb__stage">
-            ${vis.length > 1 ? `<button class="sv-btn sv-btn--icon" type="button" data-prev aria-label="上一张">${icon('arrow-left', 2)}</button>` : ''}
-            <figure class="mp-lb__frame"><img src="${esc(p.url)}" alt="${esc(p.caption ?? '照片')}" /></figure>
-            ${vis.length > 1 ? `<button class="sv-btn sv-btn--icon" type="button" data-next aria-label="下一张">${icon('arrow-right', 2)}</button>` : ''}
-          </div>
-          <div class="mp-lb__info">
-            ${p.caption ? `<h3>${esc(p.caption)}</h3>` : ''}
-            <div class="meta">
-              ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatDate(p.takenAt))}</span>` : ''}
-              ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
-              ${p.album ? `<span class="sv-chip sv-chip--wood">${esc(p.album)}</span>` : ''}
-            </div>
-          </div>
-        </div>`;
-
-      host.querySelector('[data-gal-back]')?.addEventListener('click', () => {
-        lightboxIdx = null;
-        errorMsg = '';
-        render();
-      });
-      host.querySelector('[data-prev]')?.addEventListener('click', () => {
-        lightboxIdx = (lightboxIdx! - 1 + vis.length) % vis.length;
-        render();
-      });
-      host.querySelector('[data-next]')?.addEventListener('click', () => {
-        lightboxIdx = (lightboxIdx! + 1) % vis.length;
-        render();
-      });
-      host.querySelector<HTMLButtonElement>('[data-gal-del]')?.addEventListener('click', async (ev) => {
-        if (!window.confirm('确定要删除这张照片吗？')) return;
-        const btn = ev.currentTarget as HTMLButtonElement;
-        btn.disabled = true;
-        try {
-          if (!isDemoMode()) await dataProvider.deletePhoto(p.id);
-          data.photos = data.photos.filter((x) => x.id !== p.id);
-          lightboxIdx = null;
-          notice = '已删除该张照片';
-          render();
-        } catch (err) {
-          errorMsg = err instanceof Error ? err.message : '删除失败';
-          render();
-        }
-      });
-      return;
-    }
-
-    const uploadHtml =
-      st.canEdit && showUpload
-        ? `<form class="mp-inline-form sv-form" data-gal-form>
-            <label class="sv-field">
-              <span>选择本地照片（≤10MB）*</span>
-              <input type="file" name="photoFile" accept="image/*" required />
-            </label>
-            <div class="sv-field-row">
-              <label class="sv-field">
-                <span>照片配文</span>
-                <input type="text" name="caption" placeholder="例如：一起吃的第一顿火锅" />
-              </label>
-              <label class="sv-field">
-                <span>拍摄日期</span>
-                <input type="date" name="takenAt" value="${todayIso()}" />
-              </label>
-            </div>
-            <div class="sv-field-row">
-              <label class="sv-field">
-                <span>地点</span>
-                <input type="text" name="location" placeholder="例如：海边步道" />
-              </label>
-              <label class="sv-field">
-                <span>相册分组</span>
-                <input type="text" name="album" placeholder="例如：日常 / 旅行 / 美食" />
-              </label>
-            </div>
-            <div class="sv-auth-actions">
-              <button class="sv-btn" type="button" data-gal-cancel>取消</button>
-              <button class="sv-btn sv-btn--primary" type="submit" data-gal-submit>上传照片</button>
-            </div>
-          </form>`
+  const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+  const controller = mountGalleryController({
+    host,
+    mode: 'panel',
+    store: {
+      getPhotos: () => data.photos,
+      setPhotos: (next) => {
+        data.photos = next;
+      },
+      getAlbums: () => data.photoAlbums,
+      setAlbums: (next) => {
+        data.photoAlbums = next;
+      },
+    },
+    headerHtml: ({ canEdit, showUpload, showCreateAlbum, batchMode }) => {
+      const actionHtml = canEdit
+        ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-gal-toggle-upload>${showUpload ? '收起上传' : '+ 上传照片'}</button>
+           <button class="sv-btn mp-head__link" type="button" data-gal-toggle-album>${showCreateAlbum ? '收起表单' : '+ 新建照片集'}</button>
+           ${data.photos.length > 0 ? `<button class="sv-btn mp-head__link" type="button" data-gal-toggle-batch aria-pressed="${batchMode}">${batchMode ? '退出移动' : '⇄ 批量移动'}</button>` : ''}`
         : '';
+      return panelHeader('玻璃温室 · 农场照片墙', 'frame', { route: '/gallery', actionHtml });
+    },
+    onCelebrate: hooks.onCelebrate,
+  });
 
-    const albums = Array.from(new Set(data.photos.map((p) => p.album).filter(Boolean))) as string[];
-    const filterHtml = albums.length
-      ? `<div class="mp-filters">${[
-          { key: 'ALL', label: `全部 (${data.photos.length})` },
-          ...albums.map((a) => ({ key: a, label: `${a} (${data.photos.filter((p) => p.album === a).length})` })),
-        ]
-          .map(
-            (b) =>
-              `<button class="sv-btn" type="button" data-album="${esc(b.key)}" aria-pressed="${
-                activeAlbum === b.key
-              }">${esc(b.label)}</button>`
-          )
-          .join('')}</div>`
-      : '';
-
-    const gridHtml = vis.length
-      ? `<div class="mp-photo-grid">${vis
-          .map(
-            (p, idx) => `<button class="mp-photo" type="button" data-idx="${idx}">
-              <div class="mp-photo__img">
-                <img src="${esc(p.url)}" alt="${esc(p.caption ?? '照片')}" loading="lazy" />
-                ${p.album ? `<span class="mp-photo__tag">${esc(p.album)}</span>` : ''}
-              </div>
-              <strong>${esc(p.caption ?? '未命名瞬间')}</strong>
-              <span>${p.takenAt ? esc(formatValleyDate(p.takenAt)) : ''}${p.location ? ` · ${esc(p.location)}` : ''}</span>
-            </button>`
-          )
-          .join('')}</div>`
-      : emptyState('相册里还没有照片', 'frame');
-
-    const actionHtml = st.canEdit
-      ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-gal-toggle>${showUpload ? '收起上传' : '+ 上传照片'}</button>`
-      : '';
-
-    host.innerHTML = `${panelHeader('玻璃温室 · 农场照片墙', 'frame', { route: '/gallery', actionHtml })}
-      ${notice ? `<div class="mp-toast">${esc(notice)}</div>` : ''}
-      ${errorMsg ? `<div class="sv-auth-err">${esc(errorMsg)}</div>` : ''}
-      ${uploadHtml}
-      ${filterHtml}
-      ${gridHtml}`;
-
-    host.querySelector('[data-gal-toggle]')?.addEventListener('click', () => {
-      showUpload = !showUpload;
-      notice = '';
-      errorMsg = '';
-      render();
-    });
-    host.querySelector('[data-gal-cancel]')?.addEventListener('click', () => {
-      showUpload = false;
-      render();
-    });
-
-    const form = host.querySelector<HTMLFormElement>('[data-gal-form]');
-    form?.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(form);
-      const file = fd.get('photoFile') as File | null;
-      if (!file || file.size === 0) return;
-      if (file.size > 10 * 1024 * 1024) {
-        errorMsg = '单张图片请小于 10MB';
-        render();
-        return;
-      }
-      const caption = String(fd.get('caption') ?? '').trim() || undefined;
-      const takenAt = String(fd.get('takenAt') ?? '').trim() || undefined;
-      const location = String(fd.get('location') ?? '').trim() || undefined;
-      const album = String(fd.get('album') ?? '').trim() || undefined;
-
-      const submitBtn = form.querySelector<HTMLButtonElement>('[data-gal-submit]');
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = '上传中…';
-      }
-      errorMsg = '';
-
-      try {
-        if (isDemoMode()) {
-          const created: PhotoItem = {
-            id: `demo-photo-${Date.now()}`,
-            url: URL.createObjectURL(file),
-            caption,
-            takenAt,
-            location,
-            album,
-            createdAt: new Date().toISOString(),
-          };
-          data.photos = sortPhotos([created, ...data.photos]);
-        } else {
-          const uploaded = await uploadPhotoFile(file, 'gallery');
-          const created = await dataProvider.createPhoto({
-            url: uploaded.publicUrl,
-            storagePath: uploaded.storagePath,
-            caption,
-            takenAt,
-            location,
-            album,
-          });
-          data.photos = sortPhotos([created, ...data.photos]);
-        }
-        showUpload = false;
-        notice = '📸 照片已上传到玻璃温室照片墙！';
-        hooks.onCelebrate();
-        render();
-      } catch (err) {
-        errorMsg = err instanceof Error ? err.message : '照片上传失败';
-        render();
-      }
-    });
-
-    host.querySelectorAll<HTMLButtonElement>('[data-album]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeAlbum = btn.dataset.album ?? 'ALL';
-        render();
-      });
-    });
-    host.querySelectorAll<HTMLButtonElement>('[data-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        lightboxIdx = Number(btn.dataset.idx);
-        render();
-      });
-    });
-  };
-
-  render();
+  dialog.addEventListener('close', () => controller.destroy(), { once: true });
+  controller.render();
 }
 
 /* ==========================================================================

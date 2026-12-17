@@ -59,6 +59,15 @@ export interface DiaryEntry {
   updatedAt?: string;
 }
 
+export interface PhotoAlbum {
+  id: RecordId;
+  name: string;
+  description?: string;
+  coverUrl?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface PhotoItem {
   id: RecordId;
   url: string;
@@ -66,6 +75,9 @@ export interface PhotoItem {
   caption?: string;
   takenAt?: string;
   location?: string;
+  /** 所属照片集 ID；为空或 null 表示位于总目录 */
+  albumId?: RecordId | null;
+  /** 兼容展示用的照片集名称 */
   album?: string;
   createdAt: string;
 }

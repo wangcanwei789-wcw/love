@@ -11,23 +11,125 @@ import Icon from '@/components/Icon.astro';
 
 <script>
   import { SITE_CONFIG } from '@/config/site';
-  import { loadTimeline } from '@/lib/data';
+  import { getAuthState, subscribeAuth } from '@/lib/auth';
+  import { mountTimelineCoverPicker, type CoverPickerHandle } from '@/lib/cover-picker';
+  import { isDemoMode, loadPhotoAlbums, loadPhotos, loadTimeline } from '@/lib/data';
+  import { sortAlbumsList, sortPhotosList } from '@/lib/gallery-view';
   import { SEASON_ICON } from '@/lib/icons';
   import { formatValleyDate, parseDate, seasonOf } from '@/lib/love-time';
-  import { emptyState, errorState, esc, icon, showSourceNotice } from '@/lib/ui';
-  import type { TimelineEvent } from '@/types/love';
+  import { uploadPhotoFile } from '@/lib/supabase';
+  import { emptyState, errorState, esc, icon, openModal, showSourceNotice } from '@/lib/ui';
+  import { dataProvider } from '@/services';
+  import type { PhotoAlbum, PhotoItem, TimelineEvent } from '@/types/love';
 
   const host = document.querySelector<HTMLElement>('[data-timeline]')!;
   const startYear = SITE_CONFIG.startDate ? parseDate(SITE_CONFIG.startDate).getFullYear() : null;
 
-  function card(e: TimelineEvent, i: number): string {
+  let eventsList: TimelineEvent[] = [];
+  let cachedGallery: { photos: PhotoItem[]; albums: PhotoAlbum[] } | null = null;
+  let loaded = false;
+
+  async function ensureGallery(): Promise<{ photos: PhotoItem[]; albums: PhotoAlbum[] }> {
+    if (cachedGallery) return cachedGallery;
+    const [pRes, aRes] = await Promise.all([loadPhotos(), loadPhotoAlbums()]);
+    cachedGallery = {
+      photos: pRes.source === 'error' ? [] : sortPhotosList(pRes.items),
+      albums: aRes.source === 'error' ? [] : sortAlbumsList(aRes.items),
+    };
+    return cachedGallery;
+  }
+
+  function openEditCoverModal(evItem: TimelineEvent) {
+    const dialog = openModal('', { wide: true });
+    const body = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    let picker: CoverPickerHandle | null = null;
+    let errText = '';
+
+    dialog.addEventListener(
+      'close',
+      () => {
+        picker?.destroy();
+        picker = null;
+      },
+      { once: true }
+    );
+
+    const draw = () => {
+      picker?.destroy();
+      picker = null;
+      body.innerHTML = `<div class="mp-head">
+          <div class="mp-head__title">${icon('frame', 2)}<h2>为「${esc(evItem.title)}」选择封面</h2></div>
+        </div>
+        ${errText ? `<div class="sv-auth-err">${esc(errText)}</div>` : ''}
+        <div data-tl-cover-host></div>
+        <div class="sv-auth-actions" style="margin-top:14px">
+          <button class="sv-btn" type="button" data-tl-cover-cancel>取消</button>
+          <button class="sv-btn sv-btn--primary" type="button" data-tl-cover-save>保存封面</button>
+        </div>`;
+
+      const pickerHost = body.querySelector<HTMLElement>('[data-tl-cover-host]')!;
+      picker = mountTimelineCoverPicker({
+        host: pickerHost,
+        photos: cachedGallery?.photos ?? [],
+        albums: cachedGallery?.albums ?? [],
+        initialUrl: evItem.coverUrl,
+        loadGallery: ensureGallery,
+      });
+
+      body.querySelector('[data-tl-cover-cancel]')?.addEventListener('click', () => dialog.close());
+      body.querySelector<HTMLButtonElement>('[data-tl-cover-save]')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = '保存中…';
+        try {
+          const sel = picker?.getSelection();
+          let nextCoverUrl: string | null = null;
+          if (sel?.mode === 'gallery' && sel.galleryUrl) {
+            nextCoverUrl = sel.galleryUrl;
+          } else if (sel?.mode === 'upload' && sel.file && sel.file.size > 0) {
+            nextCoverUrl = isDemoMode()
+              ? URL.createObjectURL(sel.file)
+              : (await uploadPhotoFile(sel.file, 'timeline')).publicUrl;
+          }
+
+          if (isDemoMode()) {
+            eventsList = eventsList.map((x) =>
+              x.id === evItem.id ? { ...x, coverUrl: nextCoverUrl ?? undefined } : x
+            );
+          } else {
+            const updated = await dataProvider.updateTimelineEvent(evItem.id, { coverUrl: nextCoverUrl });
+            eventsList = eventsList.map((x) => (x.id === evItem.id ? updated : x));
+          }
+          dialog.close();
+          drawTimeline();
+        } catch (err) {
+          errText = err instanceof Error ? err.message : '保存封面失败';
+          draw();
+        }
+      });
+    };
+
+    draw();
+  }
+
+  function card(e: TimelineEvent, i: number, canEdit: boolean): string {
     const d = parseDate(e.date);
     const season = seasonOf(d);
     return `<article class="tl__item ${i % 2 ? 'is-right' : 'is-left'}" id="${esc(e.id)}">
       <span class="tl__node" title="${esc(formatValleyDate(e.date))}">${icon(SEASON_ICON[season], 2)}</span>
       <div class="tl__card sv-panel sv-panel--light">
         ${e.coverUrl ? `<div class="tl__cover"><img src="${esc(e.coverUrl)}" alt="${esc(e.title)}" loading="lazy" /></div>` : ''}
-        <div class="tl__date">${esc(formatValleyDate(e.date))} · ${d.getFullYear()}</div>
+        <div class="tl__card-head">
+          <div class="tl__date">${esc(formatValleyDate(e.date))} · ${d.getFullYear()}</div>
+          ${
+            canEdit
+              ? `<div class="tl__ops">
+                  <button class="sv-btn sv-btn--sm" type="button" data-tl-edit-cover="${esc(e.id)}">${e.coverUrl ? '换封面' : '选封面'}</button>
+                  <button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-tl-del="${esc(e.id)}">删除</button>
+                </div>`
+              : ''
+          }
+        </div>
         <h3 class="tl__title">${esc(e.title)}</h3>
         ${e.summary ? `<p class="tl__summary">${esc(e.summary)}</p>` : ''}
         <div class="meta">
@@ -38,19 +140,15 @@ import Icon from '@/components/Icon.astro';
     </article>`;
   }
 
-  async function render() {
-    const { items, source, error } = await loadTimeline();
-    showSourceNotice(source);
-    if (source === 'error') {
-      host.innerHTML = `<div class="sv-panel">${errorState(error)}</div>`;
-      return;
-    }
-    if (!items.length) {
+  function drawTimeline() {
+    if (!loaded) return;
+    const canEdit = getAuthState().canEdit;
+    if (!eventsList.length) {
       host.innerHTML = `<div class="sv-panel">${emptyState('小路上还没有脚印，去记录你们的第一个瞬间吧', 'sign')}</div>`;
       return;
     }
 
-    const sorted = [...items].sort((a, b) => b.date.localeCompare(a.date));
+    const sorted = [...eventsList].sort((a, b) => b.date.localeCompare(a.date));
     const groups = new Map<number, TimelineEvent[]>();
     for (const e of sorted) {
       const y = parseDate(e.date).getFullYear();
@@ -62,15 +160,51 @@ import Icon from '@/components/Icon.astro';
     for (const [year, events] of groups) {
       const nth = startYear ? year - startYear + 1 : null;
       html += `<div class="tl__year"><span class="sv-title">${nth && nth > 0 ? `第 ${nth} 年` : year}</span><small>${year}</small></div>`;
-      html += events.map((e) => card(e, i++)).join('');
+      html += events.map((e) => card(e, i++, canEdit)).join('');
     }
     html += `<div class="tl__end">${icon('heart', 3)}<span>故事从这里开始</span></div>`;
     host.innerHTML = html;
 
+    host.querySelectorAll<HTMLButtonElement>('[data-tl-edit-cover]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = eventsList.find((x) => x.id === btn.dataset.tlEditCover);
+        if (target) openEditCoverModal(target);
+      });
+    });
+
+    host.querySelectorAll<HTMLButtonElement>('[data-tl-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.tlDel!;
+        if (!window.confirm('确定要删除这条时间线记录吗？')) return;
+        btn.disabled = true;
+        try {
+          if (!isDemoMode()) await dataProvider.deleteTimelineEvent(id);
+          eventsList = eventsList.filter((x) => x.id !== id);
+          drawTimeline();
+        } catch (err) {
+          alert(err instanceof Error ? err.message : '删除失败');
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function init() {
+    const { items, source, error } = await loadTimeline();
+    showSourceNotice(source);
+    if (source === 'error') {
+      host.innerHTML = `<div class="sv-panel">${errorState(error)}</div>`;
+      return;
+    }
+    eventsList = items;
+    loaded = true;
+    drawTimeline();
+    subscribeAuth(() => drawTimeline());
+
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'center' });
   }
 
-  render();
+  init();
 </script>
 
 <style is:global>
@@ -145,6 +279,20 @@ import Icon from '@/components/Icon.astro';
 
   .tl__card {
     grid-row: 1;
+  }
+
+  .tl__card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .tl__ops {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .tl__item.is-left .tl__card {

@@ -1,10 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import { deletePhotoFile, getSupabaseClient, type TypedSupabaseClient } from '@/lib/supabase';
-import type { DataProvider } from '@/services/provider';
+import type {
+  DataProvider,
+  PhotoAlbumInput,
+  PhotoAlbumUpdate,
+  TimelineEventUpdate,
+} from '@/services/provider';
 import type { Database } from '@/types/database';
 import type {
   Anniversary,
   DiaryEntry,
+  PhotoAlbum,
   PhotoItem,
   RecordId,
   TimelineEvent,
@@ -18,6 +24,7 @@ export interface SupabaseConfig {
 
 type TimelineRow = Database['public']['Tables']['timeline_events']['Row'];
 type DiaryRow = Database['public']['Tables']['diary_entries']['Row'];
+type PhotoAlbumRow = Database['public']['Tables']['photo_albums']['Row'];
 type PhotoRow = Database['public']['Tables']['photos']['Row'];
 type AnniversaryRow = Database['public']['Tables']['anniversaries']['Row'];
 type WishlistRow = Database['public']['Tables']['wishlist_items']['Row'];
@@ -50,6 +57,17 @@ function mapDiaryRow(row: DiaryRow): DiaryEntry {
   };
 }
 
+function mapPhotoAlbumRow(row: PhotoAlbumRow): PhotoAlbum {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? undefined,
+    coverUrl: row.cover_url ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function mapPhotoRow(row: PhotoRow): PhotoItem {
   return {
     id: row.id,
@@ -58,6 +76,7 @@ function mapPhotoRow(row: PhotoRow): PhotoItem {
     caption: row.caption ?? undefined,
     takenAt: row.taken_at ?? undefined,
     location: row.location ?? undefined,
+    albumId: row.album_id ?? null,
     album: row.album ?? undefined,
     createdAt: row.created_at,
   };
@@ -151,6 +170,26 @@ export class SupabaseProvider implements DataProvider {
     return mapTimelineRow(data);
   }
 
+  async updateTimelineEvent(id: RecordId, patch: TimelineEventUpdate): Promise<TimelineEvent> {
+    const payload: Database['public']['Tables']['timeline_events']['Update'] = {};
+    if (patch.title !== undefined) payload.title = patch.title;
+    if (patch.date !== undefined) payload.date = patch.date;
+    if (patch.location !== undefined) payload.location = patch.location;
+    if (patch.summary !== undefined) payload.summary = patch.summary;
+    if (patch.tags !== undefined) payload.tags = patch.tags;
+    if (patch.coverUrl !== undefined) payload.cover_url = patch.coverUrl;
+
+    const { data, error } = await this.getClient()
+      .from('timeline_events')
+      .update(payload)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    return mapTimelineRow(data);
+  }
+
   async deleteTimelineEvent(id: RecordId): Promise<void> {
     const { error } = await this.getClient().from('timeline_events').delete().eq('id', id);
     if (error) throw error;
@@ -192,6 +231,63 @@ export class SupabaseProvider implements DataProvider {
     if (error) throw error;
   }
 
+  // --- Photo Albums ---
+
+  async listPhotoAlbums(): Promise<PhotoAlbum[]> {
+    const { data, error } = await this.getClient()
+      .from('photo_albums')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return (data ?? []).map(mapPhotoAlbumRow);
+  }
+
+  async createPhotoAlbum(input: PhotoAlbumInput): Promise<PhotoAlbum> {
+    const name = input.name.trim();
+    const description = input.description?.trim() || null;
+    const { data, error } = await this.getClient()
+      .from('photo_albums')
+      .insert({
+        name,
+        description,
+        cover_url: input.coverUrl ?? null,
+      })
+      .select('*')
+      .single();
+
+    if (error) {
+      if (error.code === '23505') throw new Error('已存在同名照片集，请换一个名称');
+      throw error;
+    }
+    return mapPhotoAlbumRow(data);
+  }
+
+  async updatePhotoAlbum(id: RecordId, patch: PhotoAlbumUpdate): Promise<PhotoAlbum> {
+    const payload: Database['public']['Tables']['photo_albums']['Update'] = {};
+    if (patch.name !== undefined) payload.name = patch.name.trim();
+    if (patch.description !== undefined) payload.description = patch.description?.trim() || null;
+    if (patch.coverUrl !== undefined) payload.cover_url = patch.coverUrl;
+
+    const { data, error } = await this.getClient()
+      .from('photo_albums')
+      .update(payload)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) {
+      if (error.code === '23505') throw new Error('已存在同名照片集，请换一个名称');
+      throw error;
+    }
+    return mapPhotoAlbumRow(data);
+  }
+
+  async deletePhotoAlbum(id: RecordId): Promise<void> {
+    const { error } = await this.getClient().from('photo_albums').delete().eq('id', id);
+    if (error) throw error;
+  }
+
   // --- Gallery ---
 
   async listPhotos(): Promise<PhotoItem[]> {
@@ -214,6 +310,7 @@ export class SupabaseProvider implements DataProvider {
         caption: input.caption ?? null,
         taken_at: input.takenAt ?? null,
         location: input.location ?? null,
+        album_id: input.albumId ?? null,
         album: input.album ?? null,
       })
       .select('*')
@@ -221,6 +318,25 @@ export class SupabaseProvider implements DataProvider {
 
     if (error) throw error;
     return mapPhotoRow(data);
+  }
+
+  async movePhotos(
+    ids: RecordId[],
+    albumId: RecordId | null,
+    albumName?: string | null
+  ): Promise<PhotoItem[]> {
+    if (!ids.length) return [];
+    const { data, error } = await this.getClient()
+      .from('photos')
+      .update({
+        album_id: albumId,
+        album: albumId ? (albumName ?? null) : null,
+      })
+      .in('id', ids)
+      .select('*');
+
+    if (error) throw error;
+    return (data ?? []).map(mapPhotoRow);
   }
 
   async deletePhoto(id: RecordId): Promise<void> {

@@ -1,7 +1,14 @@
 /**
  * 示例数据：在未配置数据源（或 URL 带 ?demo）时展示，方便预览页面效果。
  */
-import type { Anniversary, DiaryEntry, PhotoItem, TimelineEvent, WishlistItem } from '@/types/love';
+import type {
+  Anniversary,
+  DiaryEntry,
+  PhotoAlbum,
+  PhotoItem,
+  TimelineEvent,
+  WishlistItem,
+} from '@/types/love';
 
 const now = '2026-01-01T00:00:00Z';
 
@@ -138,15 +145,21 @@ export const demoDiary: DiaryEntry[] = [
   },
 ];
 
+export const demoPhotoAlbums: PhotoAlbum[] = [
+  { id: 'alb-travel', name: '海边旅行', description: '厦门与夏天的微风', createdAt: now },
+  { id: 'alb-winter', name: '冬日雪景', description: '雪人、烟花和暖气', createdAt: now },
+  { id: 'alb-spring', name: '春日踏青', description: '樱花与草坪野餐', createdAt: now },
+];
+
 export const demoPhotos: PhotoItem[] = [
-  { id: 'p1', url: SCENES.winter(5), caption: '第一场雪', takenAt: '2025-12-20', location: '公园', album: '冬', createdAt: now },
-  { id: 'p2', url: SCENES.night(1), caption: '跨年烟花', takenAt: '2025-12-31', location: '江边', album: '冬', createdAt: now },
-  { id: 'p3', url: SCENES.fall(2), caption: '银杏大道', takenAt: '2025-11-02', location: '大学城', album: '秋', createdAt: now },
-  { id: 'p4', url: SCENES.summer(3), caption: '海边的日落', takenAt: '2025-07-19', location: '厦门', album: '旅行', createdAt: now },
-  { id: 'p5', url: SCENES.summer(7), caption: '鼓浪屿的小巷', takenAt: '2025-07-20', location: '厦门', album: '旅行', createdAt: now },
-  { id: 'p6', url: SCENES.spring(4), caption: '樱花开了', takenAt: '2025-03-28', location: '植物园', album: '春', createdAt: now },
-  { id: 'p7', url: SCENES.spring(9), caption: '野餐', takenAt: '2025-04-12', location: '草坪', album: '春', createdAt: now },
-  { id: 'p8', url: SCENES.fall(6), caption: '秋天的第一杯奶茶', takenAt: '2024-09-22', album: '秋', createdAt: now },
+  { id: 'p1', url: SCENES.winter(5), caption: '第一场雪', takenAt: '2025-12-20', location: '公园', albumId: 'alb-winter', album: '冬日雪景', createdAt: now },
+  { id: 'p2', url: SCENES.night(1), caption: '跨年烟花', takenAt: '2025-12-31', location: '江边', albumId: 'alb-winter', album: '冬日雪景', createdAt: now },
+  { id: 'p3', url: SCENES.fall(2), caption: '银杏大道', takenAt: '2025-11-02', location: '大学城', albumId: null, createdAt: now },
+  { id: 'p4', url: SCENES.summer(3), caption: '海边的日落', takenAt: '2025-07-19', location: '厦门', albumId: 'alb-travel', album: '海边旅行', createdAt: now },
+  { id: 'p5', url: SCENES.summer(7), caption: '鼓浪屿的小巷', takenAt: '2025-07-20', location: '厦门', albumId: 'alb-travel', album: '海边旅行', createdAt: now },
+  { id: 'p6', url: SCENES.spring(4), caption: '樱花开了', takenAt: '2025-03-28', location: '植物园', albumId: 'alb-spring', album: '春日踏青', createdAt: now },
+  { id: 'p7', url: SCENES.spring(9), caption: '野餐', takenAt: '2025-04-12', location: '草坪', albumId: 'alb-spring', album: '春日踏青', createdAt: now },
+  { id: 'p8', url: SCENES.fall(6), caption: '秋天的第一杯奶茶', takenAt: '2024-09-22', albumId: null, createdAt: now },
 ];
 
 export const demoAnniversaries: Anniversary[] = [

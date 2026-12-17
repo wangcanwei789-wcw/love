@@ -6,6 +6,7 @@ import { dataProvider } from '@/services';
 import {
   demoAnniversaries,
   demoDiary,
+  demoPhotoAlbums,
   demoPhotos,
   demoTimeline,
   demoWishlist,
@@ -49,5 +50,6 @@ async function run<T>(remote: () => Promise<T[]>, demo: T[]): Promise<LoadResult
 export const loadTimeline = () => run(() => dataProvider.listTimelineEvents(), demoTimeline);
 export const loadDiary = () => run(() => dataProvider.listDiaryEntries(), demoDiary);
 export const loadPhotos = () => run(() => dataProvider.listPhotos(), demoPhotos);
+export const loadPhotoAlbums = () => run(() => dataProvider.listPhotoAlbums(), demoPhotoAlbums);
 export const loadAnniversaries = () => run(() => dataProvider.listAnniversaries(), demoAnniversaries);
 export const loadWishlist = () => run(() => dataProvider.listWishlist(), demoWishlist);

@@ -1576,7 +1576,8 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   }
 
   .mp-photo {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 6px;
     padding: 8px;
     text-align: left;
@@ -1619,7 +1620,8 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     font-size: 15px;
   }
 
-  .mp-photo span {
+  .mp-photo > span,
+  .mp-photo .meta span {
     font-size: 12px;
     color: var(--ink-soft);
   }
@@ -2059,7 +2061,8 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
       white-space: nowrap;
     }
 
-    .mp-photo span {
+    .mp-photo > span,
+    .mp-photo .meta span {
       font-size: 11px;
       overflow: hidden;
       text-overflow: ellipsis;

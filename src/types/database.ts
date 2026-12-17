@@ -150,9 +150,37 @@ export type Database = {
         };
         Relationships: [];
       };
+      photo_albums: {
+        Row: {
+          cover_url: string | null;
+          created_at: string;
+          description: string | null;
+          id: string;
+          name: string;
+          updated_at: string;
+        };
+        Insert: {
+          cover_url?: string | null;
+          created_at?: string;
+          description?: string | null;
+          id?: string;
+          name: string;
+          updated_at?: string;
+        };
+        Update: {
+          cover_url?: string | null;
+          created_at?: string;
+          description?: string | null;
+          id?: string;
+          name?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       photos: {
         Row: {
           album: string | null;
+          album_id: string | null;
           caption: string | null;
           created_at: string;
           id: string;
@@ -163,6 +191,7 @@ export type Database = {
         };
         Insert: {
           album?: string | null;
+          album_id?: string | null;
           caption?: string | null;
           created_at?: string;
           id?: string;
@@ -173,15 +202,24 @@ export type Database = {
         };
         Update: {
           album?: string | null;
+          album_id?: string | null;
           caption?: string | null;
           created_at?: string;
           id?: string;
           location?: string | null;
           storage_path?: string | null;
           taken_at?: string | null;
-          url: string;
+          url?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'photos_album_id_fkey';
+            columns: ['album_id'];
+            isOneToOne: false;
+            referencedRelation: 'photo_albums';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       timeline_events: {
         Row: {
