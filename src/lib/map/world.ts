@@ -794,7 +794,7 @@ export function isWalkableTile(tx: number, ty: number): boolean {
 export function findLandmarkAtTile(tx: number, ty: number): Landmark | null {
   for (const lm of LANDMARKS) {
     const { x, y, w, h } = lm.bounds;
-    if (tx >= x - 1 && tx <= x + w && ty >= y - 1 && ty <= y + h + 1) {
+    if (tx >= x && tx < x + w && ty >= y && ty < y + h) {
       return lm;
     }
   }

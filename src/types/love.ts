@@ -86,3 +86,11 @@ export interface WishlistItem {
   note?: string;
   createdAt: string;
 }
+
+export interface ChatMessage {
+  id: RecordId;
+  senderSlot: CharacterSlot;
+  senderName: string;
+  content: string;
+  createdAt: string;
+}

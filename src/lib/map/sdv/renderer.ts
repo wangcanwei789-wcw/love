@@ -15,8 +15,10 @@ import {
 import type { Season } from '@/lib/icons';
 import type { CharacterAppearance } from '@/types/love';
 import type { Direction } from '../lpc/props';
+import type { Landmark, LandmarkId } from '../world';
 import {
   SDV_COLS,
+  SDV_LANDMARKS,
   SDV_ROWS,
   sdvIdx,
   sdvInBounds,
@@ -910,4 +912,110 @@ export function drawShrineFlames(ctx: CanvasRenderingContext2D, time: number): v
     ctx.fillStyle = '#ebffff';
     ctx.fillRect(Math.round(fx - 1), Math.round(fy + bob - 3), 2, 4);
   }
+}
+
+interface SpriteHitMask {
+  dx: number;
+  dy: number;
+  w: number;
+  h: number;
+  mask: Uint8Array | null;
+}
+
+function buildSpriteAlphaMask(
+  img: HTMLImageElement,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  alphaThreshold = 128
+): Uint8Array | null {
+  try {
+    const c = document.createElement('canvas');
+    c.width = sw;
+    c.height = sh;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    const data = g.getImageData(0, 0, sw, sh).data;
+    const mask = new Uint8Array(sw * sh);
+    for (let i = 0; i < mask.length; i += 1) {
+      mask[i] = data[i * 4 + 3]! >= alphaThreshold ? 1 : 0;
+    }
+    return mask;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 构建精确到建筑图像非透明像素的功能建筑点击/悬停检测器：
+ *  - 独立精灵建筑（农舍/温室/红顶大木屋/祝尼魔小屋）严格校验原图 alpha >= 128（过滤透明天空与淡落地阴影）
+ *  - 地图块/庭院建筑（爷爷的神龛/书香花园）严格限定在其图像矩形 bounds 内
+ */
+export function createSdvLandmarkHitTester(
+  assets: SdvAssets
+): (wx: number, wy: number) => Landmark | null {
+  const imgs = assets.images;
+  const spriteMasks = new Map<LandmarkId, SpriteHitMask>([
+    [
+      'home',
+      {
+        dx: 58 * T,
+        dy: 7 * T,
+        w: 160,
+        h: 144,
+        mask: buildSpriteAlphaMask(imgs.houses, 0, 288, 160, 144),
+      },
+    ],
+    [
+      'gallery',
+      {
+        dx: 25 * T,
+        dy: 6 * T,
+        w: 112,
+        h: 160,
+        mask: buildSpriteAlphaMask(imgs.greenhouse, 0, 160, 112, 160),
+      },
+    ],
+    [
+      'anniversaries',
+      {
+        dx: 64 * T,
+        dy: 16 * T,
+        w: 112,
+        h: 128,
+        mask: buildSpriteAlphaMask(imgs.bigShed, 0, 0, 112, 128),
+      },
+    ],
+    [
+      'wishlist',
+      {
+        dx: 41 * T,
+        dy: 23 * T,
+        w: 48,
+        h: 64,
+        mask: buildSpriteAlphaMask(imgs.junimoHut, 0, 0, 48, 64),
+      },
+    ],
+  ]);
+
+  return (wx: number, wy: number): Landmark | null => {
+    for (const lm of SDV_LANDMARKS) {
+      const sp = spriteMasks.get(lm.id);
+      if (sp?.mask) {
+        const lx = Math.floor(wx - sp.dx);
+        const ly = Math.floor(wy - sp.dy);
+        if (lx >= 0 && lx < sp.w && ly >= 0 && ly < sp.h && sp.mask[ly * sp.w + lx] === 1) {
+          return lm;
+        }
+        continue;
+      }
+      const { x, y, w, h } = lm.bounds;
+      if (wx >= x * T && wx < (x + w) * T && wy >= y * T && wy < (y + h) * T) {
+        return lm;
+      }
+    }
+    return null;
+  };
 }

@@ -17,14 +17,14 @@ export const SDV_SPAWN_P1: TilePoint = { x: 62, y: 16 };
 export const SDV_SPAWN_P2: TilePoint = { x: 64, y: 16 };
 export const SDV_SPAWN: TilePoint = SDV_SPAWN_P1;
 
-/** 6 大分散功能建筑（全部与参考图精准对齐） */
+/** 6 大分散功能建筑（全部与参考图精准对齐，bounds 严格贴合建筑图像实际绘制区域） */
 export const SDV_LANDMARKS: Landmark[] = [
   {
     id: 'home',
     name: '温馨农舍',
     subtitle: '恋爱天数 · 好感度',
     icon: 'house',
-    bounds: { x: 58, y: 8, w: 10, h: 8 },
+    bounds: { x: 59, y: 7, w: 9, h: 9 },
     solid: { x: 58, y: 11, w: 10, h: 5 },
     interactTile: { x: 63, y: 16 },
     interactCenter: { x: 63.5, y: 15.8 },
@@ -36,7 +36,7 @@ export const SDV_LANDMARKS: Landmark[] = [
     name: '爷爷的神龛',
     subtitle: '我们的时间线',
     icon: 'sign',
-    bounds: { x: 5, y: 6, w: 8, h: 9 },
+    bounds: { x: 7, y: 5, w: 3, h: 3 },
     solid: { x: 7, y: 7, w: 4, h: 2 },
     interactTile: { x: 9, y: 15 },
     interactCenter: { x: 9.0, y: 12.2 },
@@ -48,7 +48,7 @@ export const SDV_LANDMARKS: Landmark[] = [
     name: '玻璃温室',
     subtitle: '相册 · 照片墙',
     icon: 'frame',
-    bounds: { x: 25, y: 7, w: 7, h: 9 },
+    bounds: { x: 25, y: 6, w: 7, h: 10 },
     solid: { x: 25, y: 10, w: 7, h: 6 },
     interactTile: { x: 28, y: 16 },
     interactCenter: { x: 28.5, y: 15.8 },
@@ -60,7 +60,7 @@ export const SDV_LANDMARKS: Landmark[] = [
     name: '书香花园',
     subtitle: '日记信箱',
     icon: 'letter',
-    bounds: { x: 7, y: 24, w: 7, h: 8 },
+    bounds: { x: 6, y: 25, w: 8, h: 5 },
     solid: { x: 8, y: 25, w: 5, h: 4 },
     interactTile: { x: 15, y: 28 },
     interactCenter: { x: 12.0, y: 28.0 },
@@ -72,7 +72,7 @@ export const SDV_LANDMARKS: Landmark[] = [
     name: '红顶大木屋',
     subtitle: '纪念日日历',
     icon: 'calendar',
-    bounds: { x: 64, y: 17, w: 11, h: 10 },
+    bounds: { x: 64, y: 16, w: 7, h: 8 },
     solid: { x: 64, y: 21, w: 7, h: 3 },
     interactTile: { x: 67, y: 24 },
     interactCenter: { x: 67.5, y: 23.8 },
@@ -84,7 +84,7 @@ export const SDV_LANDMARKS: Landmark[] = [
     name: '祝尼魔小屋',
     subtitle: '愿望清单 · 收集包',
     icon: 'scroll',
-    bounds: { x: 41, y: 24, w: 4, h: 4 },
+    bounds: { x: 41, y: 23, w: 3, h: 4 },
     solid: { x: 41, y: 26, w: 3, h: 2 },
     interactTile: { x: 42, y: 29 },
     interactCenter: { x: 42.5, y: 28.0 },
@@ -1223,7 +1223,7 @@ export function createSdvAnimals(): SdvAnimal[] {
 export function findSdvLandmarkAtTile(tx: number, ty: number): Landmark | null {
   for (const lm of SDV_LANDMARKS) {
     const { x, y, w, h } = lm.bounds;
-    if (tx >= x - 1 && tx <= x + w && ty >= y - 1 && ty <= y + h + 1) {
+    if (tx >= x && tx < x + w && ty >= y && ty < y + h) {
       return lm;
     }
   }

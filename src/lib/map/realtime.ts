@@ -6,7 +6,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { otherSlot } from '@/lib/character-presets';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
-import type { CharacterSlot } from '@/types/love';
+import type { CharacterSlot, ChatMessage } from '@/types/love';
 import type { LocalMovePayload, RemotePartnerPose } from './engine';
 
 export interface PartnerPresenceInfo {
@@ -22,12 +22,16 @@ export interface RealtimeSyncHooks {
   onPartnerHearts: (slot: CharacterSlot) => void;
   onPartnerPresence: (info: PartnerPresenceInfo) => void;
   onPartnerProfileUpdated?: () => void;
+  onPartnerChat?: (message: ChatMessage) => void;
+  onPartnerTyping?: (typing: boolean) => void;
 }
 
 export interface RealtimeSyncController {
   sendMove: (pose: LocalMovePayload) => void;
   sendHearts: (slot: CharacterSlot) => void;
   sendProfileUpdated: (slot: CharacterSlot) => void;
+  sendChat: (message: ChatMessage) => void;
+  sendTyping: (typing: boolean) => void;
   setActiveLandmark: (label: string | null) => void;
   disconnect: () => void;
 }
@@ -45,6 +49,8 @@ export function connectFarmRealtime(hooks: RealtimeSyncHooks): RealtimeSyncContr
       sendMove() {},
       sendHearts() {},
       sendProfileUpdated() {},
+      sendChat() {},
+      sendTyping() {},
       setActiveLandmark() {},
       disconnect() {},
     };
@@ -107,6 +113,24 @@ export function connectFarmRealtime(hooks: RealtimeSyncHooks): RealtimeSyncContr
     hooks.onPartnerProfileUpdated?.();
   });
 
+  channel.on('broadcast', { event: 'chat' }, ({ payload }) => {
+    if (!payload || payload.senderSlot !== partnerSlot) return;
+    const content = typeof payload.content === 'string' ? payload.content.trim() : '';
+    if (!content) return;
+    hooks.onPartnerChat?.({
+      id: typeof payload.id === 'string' && payload.id ? payload.id : `${Date.now()}-${Math.random()}`,
+      senderSlot: partnerSlot,
+      senderName: typeof payload.senderName === 'string' && payload.senderName ? payload.senderName : 'TA',
+      content: content.slice(0, 500),
+      createdAt: typeof payload.createdAt === 'string' && payload.createdAt ? payload.createdAt : new Date().toISOString(),
+    });
+  });
+
+  channel.on('broadcast', { event: 'chat_typing' }, ({ payload }) => {
+    if (!payload || payload.slot !== partnerSlot) return;
+    hooks.onPartnerTyping?.(Boolean(payload.typing));
+  });
+
   channel.subscribe(async (status) => {
     if (status === 'SUBSCRIBED' && channel) {
       subscribed = true;
@@ -142,6 +166,22 @@ export function connectFarmRealtime(hooks: RealtimeSyncHooks): RealtimeSyncContr
         type: 'broadcast',
         event: 'profile_updated',
         payload: { slot },
+      });
+    },
+    sendChat(message) {
+      if (!channel || !subscribed) return;
+      void channel.send({
+        type: 'broadcast',
+        event: 'chat',
+        payload: message,
+      });
+    },
+    sendTyping(typing) {
+      if (!channel || !subscribed) return;
+      void channel.send({
+        type: 'broadcast',
+        event: 'chat_typing',
+        payload: { slot: hooks.mySlot, typing },
       });
     },
     setActiveLandmark(label) {

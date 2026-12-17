@@ -4,7 +4,16 @@
  *  - 白名单恋人登录后：解锁 5 大模块增删改、相册上传、农舍改名与角色外观定制、伴侣互动对话框
  */
 import { SITE_CONFIG, withBase } from '@/config/site';
-import { getAuthState, openAuthModal, saveMyProfile } from '@/lib/auth';
+import { getAuthState, openAuthModal, saveMyProfile, switchLocalSlot } from '@/lib/auth';
+import {
+  broadcastDemoTyping,
+  getChatSnapshot,
+  loadChatHistory,
+  sendChatMessage,
+  setChatOpen,
+  subscribeChat,
+  type ChatSnapshot,
+} from '@/lib/map/chat';
 import {
   getHatPreset,
   getPantsPreset,
@@ -51,6 +60,7 @@ import type {
   Anniversary,
   CharacterAppearance,
   CharacterProfile,
+  ChatMessage,
   DiaryEntry,
   PhotoItem,
   TimelineEvent,
@@ -73,6 +83,8 @@ export interface PanelHooks {
   onPreviewAvatar?: (avatar: CharacterAppearance | null) => void;
   onPanelOpenChange?: (label: string | null) => void;
   isPartnerOnline?: () => boolean;
+  onSendChat?: (message: ChatMessage) => void;
+  onChatTyping?: (typing: boolean) => void;
 }
 
 let cachePromise: Promise<FarmDataCache> | null = null;
@@ -161,59 +173,295 @@ function bindDialogLifecycle(dialog: HTMLDialogElement, label: string, hooks: Pa
 }
 
 /* ==========================================================================
-   0. 伴侣互动对话框（靠近第二个人物按 E 或点击对方触发）
+   0. 双人实时打字聊天框（靠近另一位玩家按 E 打开）
    ========================================================================== */
 
-let dialogueIdx = 0;
+function formatChatTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
-export async function openPartnerDialogue(partner: CharacterProfile, hooks: PanelHooks) {
-  const data = await loadAllFarmData();
+function formatChatDayLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((today - target) / 86_400_000);
+  if (diff === 0) return '今天';
+  if (diff === 1) return '昨天';
+  return `${d.getFullYear() === now.getFullYear() ? '' : `${d.getFullYear()}年`}${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+export async function openPartnerChat(partner: CharacterProfile, hooks: PanelHooks) {
   const st = getAuthState();
-  const partnerOnline = hooks.isPartnerOnline?.() ?? false;
-  const partnerDiaries = data.diary.filter((d) => d.author === partner.displayName);
-  const lines = [
-    ...SITE_CONFIG.dialogues,
-    ...(partnerDiaries[0] ? [`我最近写了一封信《${partnerDiaries[0].title}》，记得去书香花园拆开看哦～`] : []),
-  ];
-
   const dialog = openModal('', { wide: false });
   bindDialogLifecycle(dialog, `和 ${partner.displayName} 聊天`, hooks);
 
-  const render = () => {
-    const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
-    const line = lines[dialogueIdx % lines.length]!;
-    const myName = st.profiles[st.activeSlot].displayName;
+  const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+
+  if (!st.canEdit || !st.member) {
+    const partnerOnline = hooks.isPartnerOnline?.() ?? false;
     host.innerHTML = `<div class="mp-head">
         <div class="mp-head__title">
           ${icon('heart', 2)}
-          <h2>${esc(partner.displayName)}</h2>
+          <h2>与 ${esc(partner.displayName)} 聊天</h2>
           ${partnerOnline ? `<span class="sv-online-badge"><span class="sv-online-dot"></span>实时在线中</span>` : `<span class="sv-chip sv-chip--wood">农场陪伴中</span>`}
         </div>
       </div>
-      <div class="sdv-dlg__text-col">
-        <p class="sdv-dlg__text">「${esc(line)}」</p>
-        <p class="sv-auth-hint">—— ${esc(partner.displayName)} 对 ${esc(myName)} 说</p>
-        <div class="sdv-dlg__actions">
-          <button class="sv-btn" type="button" data-next-line>再说一句</button>
-          <button class="sv-btn" type="button" data-send-heart>${icon('heart', 1)} 释放小心心</button>
-          <button class="sv-btn sv-btn--primary" type="button" data-write-partner>${icon('letter', 1)} 给 TA 写信</button>
+      <div class="sv-chat-guest">
+        <p class="sv-auth-hint">登录后即可和 <b>${esc(partner.displayName)}</b> 实时打字聊天，双方发出的消息会自动同步并保存。</p>
+        <div class="sv-auth-actions">
+          <button class="sv-btn sv-btn--primary" type="button" data-chat-login>${icon('heart', 1)} 登录我的账号</button>
         </div>
       </div>`;
+    host.querySelector('[data-chat-login]')?.addEventListener('click', () => {
+      dialog.close();
+      openAuthModal();
+    });
+    return;
+  }
 
-    host.querySelector('[data-next-line]')?.addEventListener('click', () => {
-      dialogueIdx += 1;
-      render();
-    });
-    host.querySelector('[data-send-heart]')?.addEventListener('click', () => {
-      hooks.onCelebrate();
-    });
-    host.querySelector('[data-write-partner]')?.addEventListener('click', () => {
-      openDiaryPanel(data, hooks, { startCompose: st.canEdit });
-    });
+  let mySlot = st.member.slot;
+  let sending = false;
+  let localError = '';
+  let lastTypingSentAt = 0;
+  let stopTypingTimer: number | null = null;
+  let lastRenderedMsgCount = -1;
+
+  setChatOpen(true);
+
+  const getNames = () => {
+    const cur = getAuthState();
+    const myProf = cur.profiles[mySlot];
+    const otherProf = cur.profiles[otherSlot(mySlot)];
+    return {
+      myName: cur.member?.displayName || myProf.displayName,
+      partnerName: otherProf.displayName,
+    };
   };
 
-  render();
+  const renderShell = () => {
+    const cur = getAuthState();
+    const { myName, partnerName } = getNames();
+    const partnerOnline = hooks.isPartnerOnline?.() ?? false;
+
+    host.innerHTML = `<div class="mp-head sv-chat__head">
+        <div class="mp-head__title">
+          ${icon('heart', 2)}
+          <h2>与 ${esc(partnerName)} 聊天</h2>
+          <span data-chat-status>
+            ${
+              partnerOnline
+                ? `<span class="sv-online-badge"><span class="sv-online-dot"></span>实时在线中</span>`
+                : `<span class="sv-chip sv-chip--wood">${cur.isDemo ? '本地演示模式' : '离线可留言'}</span>`
+            }
+          </span>
+        </div>
+        <div class="mp-head__actions">
+          <button class="sv-btn sv-btn--sm" type="button" data-chat-heart title="向对方释放小心心">${icon('heart', 1)} 放小心心</button>
+        </div>
+      </div>
+      <div class="sv-chat">
+        <div class="sv-chat__list" data-chat-list role="log" aria-live="polite"></div>
+        <div class="sv-chat__typing" data-chat-typing hidden></div>
+        <div class="sv-auth-err" data-chat-error hidden></div>
+        <form class="sv-chat__form" data-chat-form>
+          <textarea
+            class="sv-chat__input"
+            name="content"
+            rows="2"
+            maxlength="500"
+            placeholder="以「${esc(myName)}」的身份输入想说的话…（Enter 发送，Shift+Enter 换行）"
+            data-chat-input
+          ></textarea>
+          <button class="sv-btn sv-btn--primary sv-chat__send" type="submit" data-chat-send>发送</button>
+        </form>
+        <div class="sv-chat__foot">
+          <span>Enter 发送 · Shift+Enter 换行 · Esc 关闭</span>
+          ${
+            cur.isDemo
+              ? `<button class="sv-btn sv-btn--sm" type="button" data-demo-switch-speaker>切换为「${esc(partnerName)}」回复</button>`
+              : ''
+          }
+        </div>
+      </div>`;
+  };
+
+  renderShell();
+
+  const listEl = host.querySelector<HTMLElement>('[data-chat-list]')!;
+  const typingEl = host.querySelector<HTMLElement>('[data-chat-typing]')!;
+  const errorEl = host.querySelector<HTMLElement>('[data-chat-error]')!;
+  const formEl = host.querySelector<HTMLFormElement>('[data-chat-form]')!;
+  const inputEl = host.querySelector<HTMLTextAreaElement>('[data-chat-input]')!;
+  const sendBtn = host.querySelector<HTMLButtonElement>('[data-chat-send]')!;
+
+  const notifyTyping = (typing: boolean) => {
+    hooks.onChatTyping?.(typing);
+    broadcastDemoTyping(typing);
+  };
+
+  const renderMessages = (snap: ChatSnapshot) => {
+    const cur = getAuthState();
+    const { partnerName } = getNames();
+
+    const wasNearBottom =
+      lastRenderedMsgCount < 0 || listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 64;
+
+    if (snap.loading && !snap.messages.length) {
+      listEl.innerHTML = `<div class="sv-chat__empty">正在加载聊天记录…</div>`;
+    } else if (!snap.messages.length) {
+      listEl.innerHTML = `<div class="sv-chat__empty">你们走近彼此啦，在下方打字开始聊天吧～</div>`;
+    } else {
+      let lastDay = '';
+      const chunks: string[] = [];
+      for (const msg of snap.messages) {
+        const dayLabel = formatChatDayLabel(msg.createdAt);
+        if (dayLabel && dayLabel !== lastDay) {
+          lastDay = dayLabel;
+          chunks.push(`<div class="sv-chat__day"><span>${esc(dayLabel)}</span></div>`);
+        }
+        const isMe = msg.senderSlot === mySlot;
+        const displayName = cur.profiles[msg.senderSlot]?.displayName || msg.senderName;
+        chunks.push(`<div class="sv-chat__row ${isMe ? 'is-me' : 'is-partner'}">
+          <div class="sv-chat__meta">
+            <span class="sv-chat__name">${esc(displayName)}</span>
+            <time class="sv-chat__time">${esc(formatChatTime(msg.createdAt))}</time>
+          </div>
+          <div class="sv-chat__bubble">${esc(msg.content)}</div>
+        </div>`);
+      }
+      listEl.innerHTML = chunks.join('');
+    }
+
+    if (wasNearBottom || snap.messages.length > lastRenderedMsgCount) {
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+    lastRenderedMsgCount = snap.messages.length;
+
+    if (snap.partnerTyping) {
+      typingEl.textContent = `${partnerName} 正在输入…`;
+      typingEl.hidden = false;
+    } else {
+      typingEl.hidden = true;
+    }
+
+    const errText = localError || snap.error || '';
+    if (errText) {
+      errorEl.textContent = errText;
+      errorEl.hidden = false;
+    } else {
+      errorEl.hidden = true;
+    }
+  };
+
+  const unsub = subscribeChat(renderMessages);
+
+  const doSubmit = async () => {
+    if (sending) return;
+    const text = inputEl.value.trim();
+    if (!text) return;
+
+    sending = true;
+    localError = '';
+    sendBtn.disabled = true;
+    if (stopTypingTimer !== null) {
+      window.clearTimeout(stopTypingTimer);
+      stopTypingTimer = null;
+    }
+    notifyTyping(false);
+
+    const prevDraft = inputEl.value;
+    inputEl.value = '';
+    try {
+      await sendChatMessage(text, {
+        onSent: (msg) => {
+          hooks.onSendChat?.(msg);
+        },
+      });
+    } catch (err) {
+      inputEl.value = prevDraft;
+      localError = err instanceof Error ? err.message : '发送失败，请重试';
+      renderMessages(getChatSnapshot());
+    } finally {
+      sending = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  };
+
+  formEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void doSubmit();
+  });
+
+  let composing = false;
+  inputEl.addEventListener('compositionstart', () => {
+    composing = true;
+  });
+  inputEl.addEventListener('compositionend', () => {
+    composing = false;
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing) {
+      e.preventDefault();
+      void doSubmit();
+    }
+  });
+
+  inputEl.addEventListener('input', () => {
+    const hasText = inputEl.value.trim().length > 0;
+    const now = performance.now();
+    if (hasText && now - lastTypingSentAt >= 1800) {
+      lastTypingSentAt = now;
+      notifyTyping(true);
+    }
+    if (stopTypingTimer !== null) window.clearTimeout(stopTypingTimer);
+    if (hasText) {
+      stopTypingTimer = window.setTimeout(() => {
+        stopTypingTimer = null;
+        notifyTyping(false);
+      }, 2200);
+    } else {
+      notifyTyping(false);
+    }
+  });
+
+  host.querySelector('[data-chat-heart]')?.addEventListener('click', () => {
+    hooks.onCelebrate();
+  });
+
+  host.querySelector('[data-demo-switch-speaker]')?.addEventListener('click', () => {
+    const nextSlot = otherSlot(mySlot);
+    switchLocalSlot(nextSlot);
+    mySlot = nextSlot;
+    const nextPartner = getAuthState().profiles[otherSlot(nextSlot)];
+    dialog.close();
+    void openPartnerChat(nextPartner, hooks);
+  });
+
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (stopTypingTimer !== null) {
+        window.clearTimeout(stopTypingTimer);
+        stopTypingTimer = null;
+      }
+      notifyTyping(false);
+      setChatOpen(false);
+      unsub();
+    },
+    { once: true }
+  );
+
+  void loadChatHistory();
+  window.requestAnimationFrame(() => inputEl.focus());
 }
+
+export const openPartnerDialogue = openPartnerChat;
 
 /* ==========================================================================
    1. 温馨农舍 · 恋爱天数 & 好感度 & 我的角色装扮

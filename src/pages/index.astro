@@ -109,7 +109,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
       </button>
 
       <div class="controls-pill" data-controls-pill>
-        <span>WASD / 方向键走动 · 点击地图/小地图自动寻路 · 滚轮缩放 · 按 <b>E</b> 打开 · 按 <b>1-6</b> 前往功能建筑</span>
+        <span>WASD / 方向键走动 · 点击地图/小地图自动寻路 · 滚轮缩放 · 靠近建筑或 TA 按 <b>E</b> 交互/聊天 · 按 <b>1-6</b> 前往功能建筑</span>
       </div>
 
       <nav class="hotbar hotbar--ingame" aria-label="农场快捷栏">
@@ -143,17 +143,24 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   import { breakdown } from '@/lib/love-time';
   import { isSoundMuted, playClick, setSoundMuted } from '@/lib/map/audio';
   import { mountSmartFarmMap, type EngineMode } from '@/lib/map/boot';
+  import {
+    onDemoChatIncoming,
+    receiveIncomingChat,
+    resetChatSession,
+    setPartnerTyping,
+    subscribeChat,
+  } from '@/lib/map/chat';
   import type { Direction } from '@/lib/map/engine';
   import {
     loadAllFarmData,
     openHomeCustomizerModal,
     openLandmarkModal,
-    openPartnerDialogue,
+    openPartnerChat,
   } from '@/lib/map/panels';
   import { connectFarmRealtime, type PartnerPresenceInfo, type RealtimeSyncController } from '@/lib/map/realtime';
   import type { Landmark, LandmarkId } from '@/lib/map/world';
   import { esc, icon, openModal } from '@/lib/ui';
-  import type { CharacterProfile, CharacterSlot } from '@/types/love';
+  import type { CharacterProfile, CharacterSlot, ChatMessage } from '@/types/love';
 
   const { startDate } = SITE_CONFIG;
 
@@ -229,9 +236,11 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
 
   let currentNearbyLandmark: Landmark | null = null;
   let currentNearbyPartner: CharacterProfile | null = null;
+  let chatUnreadCount = 0;
   let partnerPresence: PartnerPresenceInfo = { online: false };
   let realtime: RealtimeSyncController | null = null;
   let realtimeKey = '';
+  let lastChatAuthKey = '';
 
   function syncNearbyPrompt() {
     if (currentNearbyLandmark) {
@@ -239,7 +248,10 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
       nearbyBtn.hidden = false;
       controlsPill.hidden = true;
     } else if (currentNearbyPartner) {
-      nearbyText.textContent = `[E] 和 ${currentNearbyPartner.displayName} 打招呼 ♥`;
+      nearbyText.textContent =
+        chatUnreadCount > 0
+          ? `[E] 和 ${currentNearbyPartner.displayName} 聊天（${chatUnreadCount} 条新消息）`
+          : `[E] 和 ${currentNearbyPartner.displayName} 聊天`;
       nearbyBtn.hidden = false;
       controlsPill.hidden = true;
     } else {
@@ -285,6 +297,13 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
       realtime?.setActiveLandmark(label);
     },
     isPartnerOnline: () => partnerPresence.online,
+    onSendChat: (msg: ChatMessage) => {
+      engine.showChatBubble(msg.senderSlot, msg.content);
+      realtime?.sendChat(msg);
+    },
+    onChatTyping: (typing: boolean) => {
+      realtime?.sendTyping(typing);
+    },
   };
 
   const engine = mountSmartFarmMap(canvas, {
@@ -313,7 +332,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
       syncNearbyPrompt();
     },
     onInteractPartner(partner) {
-      openPartnerDialogue(partner, panelHooks);
+      void openPartnerChat(partner, panelHooks);
     },
     onLocalMove(pose) {
       realtime?.sendMove(pose);
@@ -330,6 +349,18 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     },
   });
 
+  subscribeChat((snap) => {
+    if (snap.unreadCount !== chatUnreadCount) {
+      chatUnreadCount = snap.unreadCount;
+      syncNearbyPrompt();
+    }
+  });
+
+  onDemoChatIncoming((msg) => {
+    engine.showChatBubble(msg.senderSlot, msg.content);
+    playClick();
+  });
+
   subscribeAuth((st) => {
     if (coupleP1El) coupleP1El.textContent = st.profiles.p1.displayName;
     if (coupleP2El) coupleP2El.textContent = st.profiles.p2.displayName;
@@ -338,6 +369,16 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
       activeSlot: st.activeSlot,
       profiles: st.profiles,
     });
+
+    const chatAuthKey = st.isDemo
+      ? 'demo'
+      : st.status === 'member' && st.member
+        ? `member:${st.member.userId}`
+        : st.status;
+    if (lastChatAuthKey && chatAuthKey !== lastChatAuthKey) {
+      resetChatSession();
+    }
+    lastChatAuthKey = chatAuthKey;
 
     const nextKey = !st.isDemo && st.status === 'member' && st.member
       ? `${st.member.userId}:${st.member.slot}:${st.member.displayName}`
@@ -363,6 +404,14 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
           },
           onPartnerProfileUpdated() {
             void refreshAuth();
+          },
+          onPartnerChat(msg) {
+            receiveIncomingChat(msg);
+            engine.showChatBubble(msg.senderSlot, msg.content);
+            playClick();
+          },
+          onPartnerTyping(typing) {
+            setPartnerTyping(typing);
           },
         });
       }

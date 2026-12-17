@@ -28,6 +28,7 @@ import {
 import { SDV_TILE, type SdvAssets } from './loader';
 import {
   bakeSeasonLayers,
+  createSdvLandmarkHitTester,
   drawAnimatedMapTiles,
   drawSdvAnimal,
   drawSdvBuilding,
@@ -100,6 +101,7 @@ export function mountSdvFarmMap(
 ): FarmMapController {
   const ctx = canvas.getContext('2d')!;
   const bp = buildSdvWorldBlueprint(assets.farmMap);
+  const hitTestLandmark = createSdvLandmarkHitTester(assets);
   const animals: SdvAnimal[] = createSdvAnimals();
   const seasonCache = new Map<Season, BakedSeasonLayers>();
 
@@ -196,6 +198,7 @@ export function mountSdvFarmMap(
   const ambient: AmbientParticle[] = [];
   const hearts: HeartFx[] = [];
   const smoke: SmokePuff[] = [];
+  const chatBubbles: Partial<Record<CharacterSlot, { text: string; expiresAt: number }>> = {};
   let smokeTimer = 0;
   let seededSeason: Season | null = null;
 
@@ -257,8 +260,8 @@ export function mountSdvFarmMap(
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
     return {
-      wx: (sx - rect.width / 2) / cam.scale + cam.x,
-      wy: (sy - rect.height / 2) / cam.scale + cam.y,
+      wx: (sx - Math.round(rect.width / 2)) / cam.scale + Math.round(cam.x),
+      wy: (sy - Math.round(rect.height / 2)) / cam.scale + Math.round(cam.y),
     };
   }
 
@@ -300,16 +303,17 @@ export function mountSdvFarmMap(
 
   function triggerNearby() {
     if (nearbyLandmark) {
+      pressedKeys.clear();
+      virtualDir = null;
       playOpenSound();
       callbacks.onOpenLandmark(nearbyLandmark);
       return;
     }
     if (nearbyPartner) {
-      const pSlot = getPartnerSlot();
-      burstHeartsAtSlot(activeSlot);
-      burstHeartsAtSlot(pSlot);
-      callbacks.onLocalHearts?.(activeSlot);
-      callbacks.onInteractPartner?.(profiles[pSlot]);
+      pressedKeys.clear();
+      virtualDir = null;
+      playOpenSound();
+      callbacks.onInteractPartner?.(profiles[getPartnerSlot()]);
     }
   }
 
@@ -361,8 +365,13 @@ export function mountSdvFarmMap(
       pressedKeys.add(k);
       autoPath = [];
       pendingLandmark = null;
-    } else if (k === 'e' || k === ' ' || k === 'enter') {
+    } else if (k === 'e') {
       if (nearbyLandmark || nearbyPartner) {
+        e.preventDefault();
+        triggerNearby();
+      }
+    } else if (k === ' ' || k === 'enter') {
+      if (nearbyLandmark) {
         e.preventDefault();
         triggerNearby();
       }
@@ -380,7 +389,7 @@ export function mountSdvFarmMap(
 
   const onPointerMove = (e: PointerEvent) => {
     const { wx, wy } = screenToWorld(e.clientX, e.clientY);
-    hoveredLandmark = findSdvLandmarkAtTile(Math.floor(wx / T), Math.floor(wy / T));
+    hoveredLandmark = hitTestLandmark(wx, wy);
     canvas.style.cursor = hoveredLandmark ? 'pointer' : 'default';
   };
 
@@ -409,10 +418,25 @@ export function mountSdvFarmMap(
     const { wx, wy } = screenToWorld(e.clientX, e.clientY);
     const partner = getPartnerChar();
     if (Math.hypot(wx - partner.x * T, wy - (partner.y * T - 14)) <= 16) {
-      const pSlot = getPartnerSlot();
-      playHeartChime();
-      burstHeartsAtSlot(pSlot);
-      callbacks.onInteractPartner?.(profiles[pSlot]);
+      const player = getActiveChar();
+      if (Math.hypot(player.x - partner.x, player.y - partner.y) <= 2.6) {
+        pressedKeys.clear();
+        virtualDir = null;
+        playOpenSound();
+        callbacks.onInteractPartner?.(profiles[getPartnerSlot()]);
+      } else {
+        playClick();
+        const pt = { x: Math.floor(partner.x), y: Math.floor(partner.y) };
+        const around: TilePoint[] = [
+          { x: pt.x, y: pt.y + 1 },
+          { x: pt.x - 1, y: pt.y },
+          { x: pt.x + 1, y: pt.y },
+          { x: pt.x, y: pt.y - 1 },
+          pt,
+        ];
+        const goal = around.find((t) => isWalkable(t.x, t.y)) ?? pt;
+        walkToTile(goal, null);
+      }
       return;
     }
 
@@ -420,7 +444,7 @@ export function mountSdvFarmMap(
     const ty = Math.floor(wy / T);
     if (!sdvInBounds(tx, ty)) return;
     playClick();
-    const lm = findSdvLandmarkAtTile(tx, ty);
+    const lm = hitTestLandmark(wx, wy);
     walkToTile(lm ? lm.interactTile : { x: tx, y: ty }, lm);
   };
 
@@ -547,13 +571,17 @@ export function mountSdvFarmMap(
         bestD = d;
       }
     }
-    if (best !== nearbyLandmark) {
-      nearbyLandmark = best;
-      callbacks.onNearbyChange(best);
-    }
 
     const pChar = getPartnerChar();
-    const nearPartnerNow = !best && Math.hypot(player.x - pChar.x, player.y - pChar.y) <= 2.4;
+    const partnerDist = Math.hypot(player.x - pChar.x, player.y - pChar.y);
+    const nearPartnerNow = partnerDist <= 2.6 && (!best || partnerDist < bestD);
+    const effectiveLandmark = nearPartnerNow ? null : best;
+
+    if (effectiveLandmark !== nearbyLandmark) {
+      nearbyLandmark = effectiveLandmark;
+      callbacks.onNearbyChange(effectiveLandmark);
+    }
+
     if (nearPartnerNow !== nearbyPartner) {
       nearbyPartner = nearPartnerNow;
       callbacks.onNearbyPartnerChange?.(nearPartnerNow ? profiles[getPartnerSlot()] : null);
@@ -1056,6 +1084,62 @@ export function mountSdvFarmMap(
       ctx.fillText(label, cx, cy + 0.5);
     }
 
+    // 伴侣靠近按 [E] 聊天提示 & 双人头顶实时聊天气泡
+    const nowBubble = performance.now();
+    if (nearbyPartner) {
+      const pCh = getPartnerChar();
+      const px = pCh.x * T;
+      const py = pCh.y * T - 49 + Math.sin(elapsed * 6) * 1.6;
+      const prompt = '[E] 聊天';
+      ctx.font = `${Math.round(9 * invScale)}px "Fusion Pixel", sans-serif`;
+      const tw = ctx.measureText(prompt).width;
+      const pw = tw + 10 * invScale;
+      const ph = 14 * invScale;
+      ctx.fillStyle = 'rgba(42, 20, 8, 0.36)';
+      ctx.fillRect(px - pw / 2 + 1, py - ph / 2 + 1.5, pw, ph);
+      ctx.fillStyle = '#fff1a8';
+      ctx.fillRect(px - pw / 2, py - ph / 2, pw, ph);
+      ctx.strokeStyle = '#c43222';
+      ctx.lineWidth = Math.max(0.8, 1.2 * invScale);
+      ctx.strokeRect(px - pw / 2, py - ph / 2, pw, ph);
+      ctx.fillStyle = '#8d190c';
+      ctx.fillText(prompt, px, py + 0.5);
+    }
+
+    for (const slot of ['p1', 'p2'] as const) {
+      const bubble = chatBubbles[slot];
+      if (!bubble) continue;
+      if (nowBubble >= bubble.expiresAt) {
+        delete chatBubbles[slot];
+        continue;
+      }
+      const ch = chars[slot];
+      const rem = (bubble.expiresAt - nowBubble) / 1000;
+      const alpha = rem < 0.8 ? Math.max(0, rem / 0.8) : 1;
+      const bx = ch.x * T;
+      const extraY = nearbyPartner && slot === getPartnerSlot() ? 16 * invScale : 0;
+      const by = ch.y * T - 52 - extraY;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `${Math.round(9 * invScale)}px "Fusion Pixel", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const text = bubble.text;
+      const tw = ctx.measureText(text).width;
+      const pw = Math.max(24 * invScale, tw + 12 * invScale);
+      const ph = 15 * invScale;
+      ctx.fillStyle = 'rgba(42, 20, 8, 0.34)';
+      ctx.fillRect(bx - pw / 2 + 1, by - ph / 2 + 1.5, pw, ph);
+      ctx.fillStyle = '#fffaf0';
+      ctx.fillRect(bx - pw / 2, by - ph / 2, pw, ph);
+      ctx.strokeStyle = '#5c3114';
+      ctx.lineWidth = Math.max(0.8, 1.2 * invScale);
+      ctx.strokeRect(bx - pw / 2, by - ph / 2, pw, ph);
+      ctx.fillStyle = '#3b1d0a';
+      ctx.fillText(text, bx, by + 0.5);
+      ctx.restore();
+    }
+
     ctx.restore(); // 退出世界坐标系
 
     // Layer 4d: 左下角可点击实时小地图
@@ -1169,6 +1253,12 @@ export function mountSdvFarmMap(
     },
     setPartnerRemotePose(pose: RemotePartnerPose | null) {
       remotePartner = pose;
+    },
+    showChatBubble(slot: CharacterSlot, text: string) {
+      const clean = text.replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      const preview = clean.length > 16 ? `${clean.slice(0, 15)}…` : clean;
+      chatBubbles[slot] = { text: preview, expiresAt: performance.now() + 5500 };
     },
     destroy() {
       cancelAnimationFrame(rafId);

@@ -95,6 +95,7 @@ export interface FarmMapController {
   cycleZoom: () => string;
   setCharactersState: (state: MapCharacterSyncState) => void;
   setPartnerRemotePose: (pose: RemotePartnerPose | null) => void;
+  showChatBubble: (slot: CharacterSlot, text: string) => void;
   destroy: () => void;
 }
 
@@ -313,9 +314,77 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
   const terrainCache = new Map<Season, HTMLCanvasElement>();
   const minimapCache = new Map<Season, HTMLCanvasElement>();
 
+  interface LpcHitMask {
+    dx: number;
+    dy: number;
+    w: number;
+    h: number;
+    mask: Uint8Array;
+  }
+  const landmarkMasks = new Map<LandmarkId, LpcHitMask>();
+
+  function buildLpcLandmarkMasks(loaded: LpcSheets) {
+    landmarkMasks.clear();
+    const seasonal = getSeasonalSheets(loaded, 'spring');
+    const padTop = TILE_PX;
+    for (const lm of LANDMARKS) {
+      const b = BUILDINGS.find(
+        (item) =>
+          item.x === lm.bounds.x &&
+          item.y === lm.bounds.y &&
+          item.w === lm.bounds.w &&
+          item.h === lm.bounds.h
+      );
+      if (!b) continue;
+      const dx = b.x * TILE_PX;
+      const dy = b.y * TILE_PX - padTop;
+      const w = b.w * TILE_PX;
+      const h = b.h * TILE_PX + padTop;
+      try {
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const g = off.getContext('2d');
+        if (!g) continue;
+        g.imageSmoothingEnabled = false;
+        g.translate(-dx, -dy);
+        drawBuilding(g, loaded, seasonal, b, 'base', 0, false);
+        drawBuilding(g, loaded, seasonal, b, 'overhang', 0, false);
+        const data = g.getImageData(0, 0, w, h).data;
+        const mask = new Uint8Array(w * h);
+        for (let i = 0; i < mask.length; i += 1) {
+          mask[i] = data[i * 4 + 3]! >= 128 ? 1 : 0;
+        }
+        landmarkMasks.set(lm.id, { dx, dy, w, h, mask });
+      } catch {
+        // Fallback to strict bounds
+      }
+    }
+  }
+
+  function hitTestLandmark(wx: number, wy: number): Landmark | null {
+    for (const lm of LANDMARKS) {
+      const m = landmarkMasks.get(lm.id);
+      if (m) {
+        const lx = Math.floor(wx - m.dx);
+        const ly = Math.floor(wy - m.dy);
+        if (lx >= 0 && lx < m.w && ly >= 0 && ly < m.h && m.mask[ly * m.w + lx] === 1) {
+          return lm;
+        }
+        continue;
+      }
+      const { x, y, w, h } = lm.bounds;
+      if (wx >= x * TILE_PX && wx < (x + w) * TILE_PX && wy >= y * TILE_PX && wy < (y + h) * TILE_PX) {
+        return lm;
+      }
+    }
+    return null;
+  }
+
   loadLpcSheets()
     .then((loaded) => {
       sheets = loaded;
+      buildLpcLandmarkMasks(loaded);
     })
     .catch((err) => {
       loadError = err instanceof Error ? err.message : '素材加载失败';
@@ -404,6 +473,7 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
   const ambient: AmbientParticle[] = [];
   const hearts: HeartFx[] = [];
   const smoke: SmokePuff[] = [];
+  const chatBubbles: Partial<Record<CharacterSlot, { text: string; expiresAt: number }>> = {};
   let smokeTimer = 0;
   let currentAmbientSeason: Season | null = null;
 
@@ -468,8 +538,8 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
     const vw = rect.width;
     const vh = rect.height;
     return {
-      wx: (sx - vw / 2) / cam.scale + cam.x,
-      wy: (sy - vh / 2) / cam.scale + cam.y,
+      wx: (sx - Math.round(vw / 2)) / cam.scale + Math.round(cam.x),
+      wy: (sy - Math.round(vh / 2)) / cam.scale + Math.round(cam.y),
     };
   }
 
@@ -509,16 +579,17 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
 
   function triggerNearby() {
     if (nearbyLandmark) {
+      pressedKeys.clear();
+      virtualDir = null;
       playOpenSound();
       callbacks.onOpenLandmark(nearbyLandmark);
       return;
     }
     if (nearbyPartner) {
-      const pSlot = getPartnerSlot();
-      burstHeartsAtSlot(activeSlot);
-      burstHeartsAtSlot(pSlot);
-      callbacks.onLocalHearts?.(activeSlot);
-      callbacks.onInteractPartner?.(profiles[pSlot]);
+      pressedKeys.clear();
+      virtualDir = null;
+      playOpenSound();
+      callbacks.onInteractPartner?.(profiles[getPartnerSlot()]);
     }
   }
 
@@ -571,8 +642,13 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
       pressedKeys.add(k);
       autoPath = [];
       pendingLandmark = null;
-    } else if (k === 'e' || k === ' ' || k === 'enter') {
+    } else if (k === 'e') {
       if (nearbyLandmark || nearbyPartner) {
+        e.preventDefault();
+        triggerNearby();
+      }
+    } else if (k === ' ' || k === 'enter') {
+      if (nearbyLandmark) {
         e.preventDefault();
         triggerNearby();
       }
@@ -590,9 +666,7 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
 
   const onPointerMove = (e: PointerEvent) => {
     const { wx, wy } = screenToWorld(e.clientX, e.clientY);
-    const tx = Math.floor(wx / TILE_PX);
-    const ty = Math.floor(wy / TILE_PX);
-    hoveredLandmark = findLandmarkAtTile(tx, ty);
+    hoveredLandmark = hitTestLandmark(wx, wy);
     canvas.style.cursor = hoveredLandmark ? 'pointer' : 'default';
   };
 
@@ -618,14 +692,29 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
       return;
     }
 
-    // 2. 点击地图世界（优先检测是否点中了伴侣角色）
+    // 2. 点击地图世界（检测是否点中了伴侣角色：靠近时直接打开聊天框，较远时先自动走到对方身旁）
     const { wx, wy } = screenToWorld(e.clientX, e.clientY);
     const partner = getPartnerChar();
     if (Math.hypot(wx - partner.x * TILE_PX, wy - (partner.y * TILE_PX - 22)) <= 28) {
-      const pSlot = getPartnerSlot();
-      playHeartChime();
-      burstHeartsAtSlot(pSlot);
-      callbacks.onInteractPartner?.(profiles[pSlot]);
+      const player = getActiveChar();
+      if (Math.hypot(player.x - partner.x, player.y - partner.y) <= 2.6) {
+        pressedKeys.clear();
+        virtualDir = null;
+        playOpenSound();
+        callbacks.onInteractPartner?.(profiles[getPartnerSlot()]);
+      } else {
+        playClick();
+        const pt = { x: Math.floor(partner.x), y: Math.floor(partner.y) };
+        const around: TilePoint[] = [
+          { x: pt.x, y: pt.y + 1 },
+          { x: pt.x - 1, y: pt.y },
+          { x: pt.x + 1, y: pt.y },
+          { x: pt.x, y: pt.y - 1 },
+          pt,
+        ];
+        const goal = around.find((t) => isWalkableTile(t.x, t.y)) ?? pt;
+        walkToTile(goal, null);
+      }
       return;
     }
 
@@ -634,7 +723,7 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
     if (!inBounds(tx, ty)) return;
 
     playClick();
-    const lm = findLandmarkAtTile(tx, ty);
+    const lm = hitTestLandmark(wx, wy);
     if (lm) {
       walkToTile(lm.interactTile, lm);
     } else {
@@ -765,7 +854,7 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
       });
     }
 
-    // 检测附近可交互的 6 大功能建筑
+    // 检测附近可交互的 6 大功能建筑 & 附近伴侣角色（距离更近者优先）
     let best: Landmark | null = null;
     let bestD = Infinity;
     for (const lm of LANDMARKS) {
@@ -775,14 +864,17 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
         bestD = d;
       }
     }
-    if (best !== nearbyLandmark) {
-      nearbyLandmark = best;
-      callbacks.onNearbyChange(best);
+
+    const pChar = getPartnerChar();
+    const partnerDist = Math.hypot(player.x - pChar.x, player.y - pChar.y);
+    const nearPartnerNow = partnerDist <= 2.6 && (!best || partnerDist < bestD);
+    const effectiveLandmark = nearPartnerNow ? null : best;
+
+    if (effectiveLandmark !== nearbyLandmark) {
+      nearbyLandmark = effectiveLandmark;
+      callbacks.onNearbyChange(effectiveLandmark);
     }
 
-    // 检测附近伴侣角色
-    const pChar = getPartnerChar();
-    const nearPartnerNow = !best && Math.hypot(player.x - pChar.x, player.y - pChar.y) <= 2.3;
     if (nearPartnerNow !== nearbyPartner) {
       nearbyPartner = nearPartnerNow;
       callbacks.onNearbyPartnerChange?.(nearPartnerNow ? profiles[getPartnerSlot()] : null);
@@ -1272,6 +1364,62 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
       ctx.fillText(label, cx, cy + 1);
     }
 
+    /* ---- 伴侣靠近按 [E] 聊天提示 & 双人头顶实时聊天气泡 ---- */
+    const nowBubble = performance.now();
+    if (nearbyPartner) {
+      const pCh = getPartnerChar();
+      const px = pCh.x * TILE_PX;
+      const py = pCh.y * TILE_PX - 82 + Math.sin(elapsed * 6) * 2.5;
+      const prompt = '[E] 聊天';
+      ctx.font = '12px "Fusion Pixel", sans-serif';
+      const tw = ctx.measureText(prompt).width;
+      const pw = tw + 14;
+      const ph = 20;
+      ctx.fillStyle = 'rgba(42, 20, 8, 0.35)';
+      ctx.fillRect(px - pw / 2 + 2, py - ph / 2 + 2, pw, ph);
+      ctx.fillStyle = '#fff1a8';
+      ctx.fillRect(px - pw / 2, py - ph / 2, pw, ph);
+      ctx.strokeStyle = '#c43222';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px - pw / 2, py - ph / 2, pw, ph);
+      ctx.fillStyle = '#8d190c';
+      ctx.fillText(prompt, px, py + 0.5);
+    }
+
+    for (const slot of ['p1', 'p2'] as const) {
+      const bubble = chatBubbles[slot];
+      if (!bubble) continue;
+      if (nowBubble >= bubble.expiresAt) {
+        delete chatBubbles[slot];
+        continue;
+      }
+      const ch = chars[slot];
+      const rem = (bubble.expiresAt - nowBubble) / 1000;
+      const alpha = rem < 0.8 ? Math.max(0, rem / 0.8) : 1;
+      const bx = ch.x * TILE_PX;
+      const extraY = nearbyPartner && slot === getPartnerSlot() ? 26 : 0;
+      const by = ch.y * TILE_PX - 86 - extraY;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '12px "Fusion Pixel", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const text = bubble.text;
+      const tw = ctx.measureText(text).width;
+      const pw = Math.max(36, tw + 16);
+      const ph = 22;
+      ctx.fillStyle = 'rgba(42, 20, 8, 0.32)';
+      ctx.fillRect(bx - pw / 2 + 2, by - ph / 2 + 2, pw, ph);
+      ctx.fillStyle = '#fffaf0';
+      ctx.fillRect(bx - pw / 2, by - ph / 2, pw, ph);
+      ctx.strokeStyle = '#5c3114';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - pw / 2, by - ph / 2, pw, ph);
+      ctx.fillStyle = '#3b1d0a';
+      ctx.fillText(text, bx, by + 0.5);
+      ctx.restore();
+    }
+
     ctx.restore(); // 退出世界坐标系
 
     /* ---- Layer 4d: 左下角实时可点击星露谷小地图（桌面端显示） ---- */
@@ -1397,6 +1545,12 @@ export function mountFarmMap(canvas: HTMLCanvasElement, callbacks: MapCallbacks)
     },
     setPartnerRemotePose(pose) {
       remotePartner = pose;
+    },
+    showChatBubble(slot, text) {
+      const clean = text.replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      const preview = clean.length > 16 ? `${clean.slice(0, 15)}…` : clean;
+      chatBubbles[slot] = { text: preview, expiresAt: performance.now() + 5500 };
     },
     destroy() {
       cancelAnimationFrame(rafId);

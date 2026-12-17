@@ -1,7 +1,7 @@
 import { createClient, type AuthChangeEvent, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { defaultCharacterProfiles, parseAvatarConfig } from '@/lib/character-presets';
 import type { Database, Json } from '@/types/database';
-import type { CharacterAppearance, CharacterProfile, CharacterSlot, CoupleMember } from '@/types/love';
+import type { CharacterAppearance, CharacterProfile, CharacterSlot, ChatMessage, CoupleMember } from '@/types/love';
 
 export const PHOTO_BUCKET = 'love-photos';
 
@@ -191,4 +191,54 @@ export async function deletePhotoFile(storagePath: string): Promise<void> {
   const client = getSupabaseClient();
   const { error } = await client.storage.from(PHOTO_BUCKET).remove([storagePath]);
   if (error) throw error;
+}
+
+// --- Two-player private chat helpers (chat_messages table) ---
+
+export async function listChatMessages(limit = 100): Promise<ChatMessage[]> {
+  const client = getSupabaseClient();
+  const { data, error } = await client
+    .from('chat_messages')
+    .select('id, sender_slot, sender_name, content, created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return (data ?? [])
+    .map((row) => ({
+      id: row.id,
+      senderSlot: normalizeSlot(row.sender_slot),
+      senderName: row.sender_name,
+      content: row.content,
+      createdAt: row.created_at,
+    }))
+    .reverse();
+}
+
+export async function insertChatMessage(msg: {
+  id: string;
+  senderSlot: CharacterSlot;
+  senderName: string;
+  content: string;
+}): Promise<ChatMessage> {
+  const client = getSupabaseClient();
+  const { data, error } = await client
+    .from('chat_messages')
+    .insert({
+      id: msg.id,
+      sender_slot: msg.senderSlot,
+      sender_name: msg.senderName,
+      content: msg.content,
+    })
+    .select('id, sender_slot, sender_name, content, created_at')
+    .single();
+
+  if (error) throw error;
+  return {
+    id: data.id,
+    senderSlot: normalizeSlot(data.sender_slot),
+    senderName: data.sender_name,
+    content: data.content,
+    createdAt: data.created_at,
+  };
 }

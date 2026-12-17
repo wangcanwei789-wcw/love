@@ -83,6 +83,9 @@ export function mountSmartFarmMap(
       lastRemotePose = pose;
       active?.setPartnerRemotePose(pose);
     },
+    showChatBubble(slot: CharacterSlot, text: string) {
+      active?.showChatBubble(slot, text);
+    },
     async importFolder(files: FileList) {
       const count = await importSdvFolderToIndexedDb(files);
       await boot();

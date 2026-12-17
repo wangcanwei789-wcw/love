@@ -63,6 +63,30 @@ export type Database = {
         };
         Relationships: [];
       };
+      chat_messages: {
+        Row: {
+          content: string;
+          created_at: string;
+          id: string;
+          sender_name: string;
+          sender_slot: string;
+        };
+        Insert: {
+          content: string;
+          created_at?: string;
+          id?: string;
+          sender_name: string;
+          sender_slot: string;
+        };
+        Update: {
+          content?: string;
+          created_at?: string;
+          id?: string;
+          sender_name?: string;
+          sender_slot?: string;
+        };
+        Relationships: [];
+      };
       couple_members: {
         Row: {
           avatar_config: NonNullable<Json>;
