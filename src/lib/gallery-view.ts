@@ -10,7 +10,12 @@
 import { getAuthState } from '@/lib/auth';
 import { isDemoMode } from '@/lib/data';
 import { formatDate, formatValleyDate } from '@/lib/love-time';
-import { uploadPhotoFile } from '@/lib/supabase';
+import {
+  deletePhotoFile,
+  MAX_PHOTO_FILE_SIZE_BYTES,
+  MAX_PHOTO_FILE_SIZE_MB,
+  uploadPhotoFile,
+} from '@/lib/supabase';
 import { emptyState, esc, icon, openModal } from '@/lib/ui';
 import { dataProvider } from '@/services';
 import type { PhotoAlbum, PhotoItem, RecordId } from '@/types/love';
@@ -46,6 +51,23 @@ export function sortAlbumsList(list: PhotoAlbum[]): PhotoAlbum[] {
 function todayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toFixed(mb >= 10 ? 1 : 2)} MB`;
+}
+
+const UPLOAD_CONCURRENCY = 3;
+
+interface PendingUploadItem {
+  key: string;
+  file: File;
+  oversized: boolean;
+  invalidType: boolean;
+  error?: string;
 }
 
 export function resolvePhotoAlbumId(photo: PhotoItem, albums: PhotoAlbum[]): string | null {
@@ -84,6 +106,14 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
   let inlineLightboxIdx: number | null = null;
   let notice = '';
   let errorMsg = '';
+  let pendingUploads: PendingUploadItem[] = [];
+  let isUploading = false;
+  let uploadRetryDraft: {
+    albumId: RecordId | null;
+    takenAt?: string;
+    caption?: string;
+    location?: string;
+  } | null = null;
 
   const getAlbums = () => store.getAlbums();
   const getPhotos = () => store.getPhotos();
@@ -437,6 +467,8 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
       editingAlbumId = null;
       batchMode = false;
       selectedIds.clear();
+      pendingUploads = [];
+      uploadRetryDraft = null;
     }
 
     // Ensure activeAlbumId still exists
@@ -540,7 +572,14 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
       viewMode === 'album' && activeAlbumId ? albums.find((a) => a.id === activeAlbumId) ?? null : null;
     const rootCount = getPhotosInLocation(null).length;
 
-    const defaultUploadAlbumId = viewMode === 'album' ? activeAlbumId : null;
+    const defaultUploadAlbumId = uploadRetryDraft
+      ? uploadRetryDraft.albumId
+      : viewMode === 'album'
+        ? activeAlbumId
+        : null;
+    const defaultUploadTakenAt = uploadRetryDraft?.takenAt ?? todayIso();
+    const defaultUploadCaption = uploadRetryDraft?.caption ?? '';
+    const defaultUploadLocation = uploadRetryDraft?.location ?? '';
 
     // Forms
     const createAlbumFormHtml =
@@ -590,10 +629,34 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
       canEdit && showUpload
         ? `<form class="mp-inline-form sv-form" data-gal-upload-form>
             <div class="gal-form-title">${icon('frame', 2)} 上传照片到相册</div>
-            <label class="sv-field">
-              <span>选择本地照片（≤10MB）*</span>
-              <input type="file" name="photoFile" accept="image/*" required />
-            </label>
+            <div class="sv-auth-err" data-gal-upload-err hidden></div>
+            <div class="sv-field">
+              <span>选择本地照片（可多选，不限数量 · 单张 ≤${MAX_PHOTO_FILE_SIZE_MB}MB）*</span>
+              <div class="gal-upload-dropzone" data-gal-upload-dropzone>
+                <input
+                  class="gal-upload-dropzone__input"
+                  type="file"
+                  name="photoFiles"
+                  accept="image/*"
+                  multiple
+                  data-gal-upload-input
+                />
+                <div class="gal-upload-dropzone__prompt">
+                  <strong>点击选择多张照片，或直接拖拽到这里</strong>
+                  <span>支持一次多选或分批继续添加 · 数量无上限 · 单文件最大 ${MAX_PHOTO_FILE_SIZE_MB}MB</span>
+                </div>
+              </div>
+              <div class="gal-upload-queue" data-gal-upload-queue hidden></div>
+              <div class="gal-upload-progress" data-gal-upload-progress hidden>
+                <div class="gal-upload-progress__head">
+                  <span data-gal-upload-progress-text>准备上传…</span>
+                  <strong data-gal-upload-progress-pct>0%</strong>
+                </div>
+                <div class="gal-upload-progress__bar">
+                  <div class="gal-upload-progress__fill" data-gal-upload-progress-fill style="width:0%"></div>
+                </div>
+              </div>
+            </div>
             <div class="sv-field-row">
               <label class="sv-field">
                 <span>存放位置</span>
@@ -603,7 +666,7 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
               </label>
               <label class="sv-field">
                 <span>拍摄日期</span>
-                <input type="date" name="takenAt" value="${todayIso()}" />
+                <input type="date" name="takenAt" value="${esc(defaultUploadTakenAt)}" />
               </label>
             </div>
             <label class="sv-field" data-upload-new-album-wrap hidden>
@@ -613,11 +676,11 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
             <div class="sv-field-row">
               <label class="sv-field">
                 <span>照片配文</span>
-                <input type="text" name="caption" placeholder="例如：一起吃的第一顿火锅" />
+                <input type="text" name="caption" value="${esc(defaultUploadCaption)}" placeholder="例如：一起吃的第一顿火锅（多张上传时统一应用，可留空）" />
               </label>
               <label class="sv-field">
                 <span>地点</span>
-                <input type="text" name="location" placeholder="例如：海边步道" />
+                <input type="text" name="location" value="${esc(defaultUploadLocation)}" placeholder="例如：海边步道" />
               </label>
             </div>
             <div class="sv-auth-actions">
@@ -865,10 +928,14 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
     // Top toggles (works for both panel header buttons & page nav buttons)
     host.querySelectorAll('[data-gal-toggle-upload]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (isUploading) return;
         showUpload = !showUpload;
         if (showUpload) {
           showCreateAlbum = false;
           editingAlbumId = null;
+        } else {
+          pendingUploads = [];
+          uploadRetryDraft = null;
         }
         notice = '';
         errorMsg = '';
@@ -1039,9 +1106,13 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
       }
     });
 
-    // Upload form
+    // Upload form (multi-select, unlimited count, max 50MB per file)
     host.querySelector('[data-gal-upload-cancel]')?.addEventListener('click', () => {
+      if (isUploading) return;
       showUpload = false;
+      pendingUploads = [];
+      uploadRetryDraft = null;
+      errorMsg = '';
       render();
     });
     const uploadAlbumSelect = host.querySelector<HTMLSelectElement>('[data-upload-album-select]');
@@ -1057,81 +1128,336 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
     });
 
     const uploadForm = host.querySelector<HTMLFormElement>('[data-gal-upload-form]');
-    uploadForm?.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(uploadForm);
-      const file = fd.get('photoFile') as File | null;
-      if (!file || file.size === 0) return;
-      if (file.size > 10 * 1024 * 1024) {
-        errorMsg = '单张图片请小于 10MB';
-        render();
-        return;
-      }
-
+    if (uploadForm) {
+      const fileInput = uploadForm.querySelector<HTMLInputElement>('[data-gal-upload-input]');
+      const dropzone = uploadForm.querySelector<HTMLElement>('[data-gal-upload-dropzone]');
+      const queueHost = uploadForm.querySelector<HTMLElement>('[data-gal-upload-queue]');
+      const inlineErrEl = uploadForm.querySelector<HTMLElement>('[data-gal-upload-err]');
+      const progressWrap = uploadForm.querySelector<HTMLElement>('[data-gal-upload-progress]');
+      const progressText = uploadForm.querySelector<HTMLElement>('[data-gal-upload-progress-text]');
+      const progressPct = uploadForm.querySelector<HTMLElement>('[data-gal-upload-progress-pct]');
+      const progressFill = uploadForm.querySelector<HTMLElement>('[data-gal-upload-progress-fill]');
       const submitBtn = uploadForm.querySelector<HTMLButtonElement>('[data-gal-upload-submit]');
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = '上传中…';
-      }
-      errorMsg = '';
+      const cancelBtn = uploadForm.querySelector<HTMLButtonElement>('[data-gal-upload-cancel]');
 
-      try {
-        let targetAlbumId: RecordId | null = null;
-        let targetAlbumName: string | undefined;
-        const rawAlbumVal = String(fd.get('albumId') ?? '');
-        if (rawAlbumVal === '__NEW__') {
-          const newName = String(fd.get('newAlbumName') ?? '').trim();
-          const createdAlbum = await doCreateAlbum(newName);
-          targetAlbumId = createdAlbum.id;
-          targetAlbumName = createdAlbum.name;
-        } else if (rawAlbumVal) {
-          const found = getAlbums().find((a) => a.id === rawAlbumVal);
-          if (found) {
-            targetAlbumId = found.id;
-            targetAlbumName = found.name;
-          }
+      const setInlineError = (msg: string) => {
+        if (!inlineErrEl) return;
+        inlineErrEl.textContent = msg;
+        inlineErrEl.hidden = !msg;
+      };
+
+      const addFilesToQueue = (files: FileList | File[]) => {
+        const existingKeys = new Set(pendingUploads.map((item) => item.key));
+        for (const file of Array.from(files)) {
+          if (file.size === 0) continue;
+          const key = `${file.name}::${file.size}::${file.lastModified}`;
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          pendingUploads.push({
+            key,
+            file,
+            oversized: file.size > MAX_PHOTO_FILE_SIZE_BYTES,
+            invalidType: Boolean(file.type && !file.type.startsWith('image/')),
+          });
+        }
+        setInlineError('');
+        syncUploadQueueUi();
+      };
+
+      const syncUploadQueueUi = () => {
+        if (submitBtn && !isUploading) {
+          submitBtn.textContent =
+            pendingUploads.length === 0
+              ? '上传照片'
+              : pendingUploads.length === 1
+                ? '上传照片 (1 张)'
+                : `批量上传 (${pendingUploads.length} 张)`;
+        }
+        if (!queueHost) return;
+        if (!pendingUploads.length) {
+          queueHost.hidden = true;
+          queueHost.innerHTML = '';
+          return;
         }
 
+        const totalBytes = pendingUploads.reduce((sum, item) => sum + item.file.size, 0);
+        const invalidCount = pendingUploads.filter((item) => item.oversized || item.invalidType).length;
+
+        queueHost.hidden = false;
+        queueHost.innerHTML = `<div class="gal-upload-queue__head">
+            <div class="gal-upload-queue__summary">
+              已选 <b>${pendingUploads.length}</b> 张照片 · 共 ${formatFileSize(totalBytes)}
+              ${invalidCount > 0 ? `<span class="gal-upload-queue__warn">（含 ${invalidCount} 张超限或非图片）</span>` : ''}
+            </div>
+            <div class="gal-upload-queue__ops">
+              ${invalidCount > 0 ? `<button class="sv-btn sv-btn--sm" type="button" data-gal-remove-invalid ${isUploading ? 'disabled' : ''}>移除不可上传项</button>` : ''}
+              <button class="sv-btn sv-btn--sm" type="button" data-gal-clear-files ${isUploading ? 'disabled' : ''}>清空已选</button>
+            </div>
+          </div>
+          <ul class="gal-upload-list">
+            ${pendingUploads
+              .map((item, i) => {
+                const badge = item.oversized
+                  ? `<span class="gal-upload-badge gal-upload-badge--err">超过 ${MAX_PHOTO_FILE_SIZE_MB}MB</span>`
+                  : item.invalidType
+                    ? `<span class="gal-upload-badge gal-upload-badge--err">非图片</span>`
+                    : item.error
+                      ? `<span class="gal-upload-badge gal-upload-badge--err" title="${esc(item.error)}">失败</span>`
+                      : '';
+                return `<li class="gal-upload-list__item${item.oversized || item.invalidType || item.error ? ' is-invalid' : ''}">
+                  <span class="gal-upload-list__idx">${i + 1}.</span>
+                  <span class="gal-upload-list__name" title="${esc(item.file.name)}">${esc(item.file.name)}</span>
+                  <span class="gal-upload-list__size">${formatFileSize(item.file.size)}</span>
+                  ${badge}
+                  <button class="gal-upload-list__rm" type="button" data-gal-remove-file="${esc(item.key)}" aria-label="移除 ${esc(item.file.name)}" ${isUploading ? 'disabled' : ''}>×</button>
+                </li>`;
+              })
+              .join('')}
+          </ul>`;
+
+        queueHost.querySelector('[data-gal-remove-invalid]')?.addEventListener('click', () => {
+          if (isUploading) return;
+          pendingUploads = pendingUploads.filter((item) => !item.oversized && !item.invalidType);
+          setInlineError('');
+          syncUploadQueueUi();
+        });
+
+        queueHost.querySelector('[data-gal-clear-files]')?.addEventListener('click', () => {
+          if (isUploading) return;
+          pendingUploads = [];
+          setInlineError('');
+          syncUploadQueueUi();
+        });
+
+        queueHost.querySelectorAll<HTMLButtonElement>('[data-gal-remove-file]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (isUploading) return;
+            const key = btn.dataset.galRemoveFile;
+            pendingUploads = pendingUploads.filter((item) => item.key !== key);
+            setInlineError('');
+            syncUploadQueueUi();
+          });
+        });
+      };
+
+      fileInput?.addEventListener('change', () => {
+        if (fileInput.files && fileInput.files.length > 0) {
+          addFilesToQueue(fileInput.files);
+          fileInput.value = '';
+        }
+      });
+
+      if (dropzone) {
+        dropzone.addEventListener('dragover', (e) => {
+          if (isUploading || draggingPhotoId) return;
+          if (!e.dataTransfer?.types.includes('Files')) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          dropzone.classList.add('is-drag-over');
+        });
+        dropzone.addEventListener('dragleave', () => {
+          dropzone.classList.remove('is-drag-over');
+        });
+        dropzone.addEventListener('drop', (e) => {
+          dropzone.classList.remove('is-drag-over');
+          if (isUploading || draggingPhotoId) return;
+          if (!e.dataTransfer?.files?.length) return;
+          e.preventDefault();
+          addFilesToQueue(e.dataTransfer.files);
+        });
+      }
+
+      syncUploadQueueUi();
+
+      uploadForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (isUploading) return;
+
+        if (!pendingUploads.length) {
+          setInlineError('请先选择至少一张照片');
+          return;
+        }
+
+        const oversized = pendingUploads.filter((item) => item.oversized);
+        if (oversized.length > 0) {
+          setInlineError(
+            `有 ${oversized.length} 张照片超过 ${MAX_PHOTO_FILE_SIZE_MB}MB 限制（如「${oversized[0]!.file.name}」），请点击「移除不可上传项」后再上传`
+          );
+          return;
+        }
+
+        const invalidTypes = pendingUploads.filter((item) => item.invalidType);
+        if (invalidTypes.length > 0) {
+          setInlineError(
+            `有 ${invalidTypes.length} 个文件不是图片格式（如「${invalidTypes[0]!.file.name}」），请先移除后再上传`
+          );
+          return;
+        }
+
+        const fd = new FormData(uploadForm);
+        const rawAlbumVal = String(fd.get('albumId') ?? '');
+        const newAlbumName = String(fd.get('newAlbumName') ?? '').trim();
         const caption = String(fd.get('caption') ?? '').trim() || undefined;
         const takenAt = String(fd.get('takenAt') ?? '').trim() || undefined;
         const location = String(fd.get('location') ?? '').trim() || undefined;
 
-        let createdPhoto: PhotoItem;
-        if (isDemoMode()) {
-          createdPhoto = {
-            id: `demo-photo-${Date.now()}`,
-            url: URL.createObjectURL(file),
-            caption,
-            takenAt,
-            location,
-            albumId: targetAlbumId,
-            album: targetAlbumName,
-            createdAt: new Date().toISOString(),
-          };
-        } else {
-          const uploaded = await uploadPhotoFile(file, 'gallery');
-          createdPhoto = await dataProvider.createPhoto({
-            url: uploaded.publicUrl,
-            storagePath: uploaded.storagePath,
-            caption,
-            takenAt,
-            location,
-            albumId: targetAlbumId,
-            album: targetAlbumName,
+        const setFormLocked = (locked: boolean) => {
+          isUploading = locked;
+          if (fileInput) fileInput.disabled = locked;
+          if (submitBtn) submitBtn.disabled = locked;
+          if (cancelBtn) cancelBtn.disabled = locked;
+          uploadForm.querySelectorAll<HTMLButtonElement>('[data-gal-remove-file], [data-gal-clear-files], [data-gal-remove-invalid]').forEach((b) => {
+            b.disabled = locked;
           });
+        };
+
+        setInlineError('');
+        errorMsg = '';
+        notice = '';
+        setFormLocked(true);
+        if (submitBtn) submitBtn.textContent = '准备上传…';
+
+        let targetAlbumId: RecordId | null = null;
+        let targetAlbumName: string | undefined;
+        try {
+          if (rawAlbumVal === '__NEW__') {
+            const createdAlbum = await doCreateAlbum(newAlbumName);
+            targetAlbumId = createdAlbum.id;
+            targetAlbumName = createdAlbum.name;
+          } else if (rawAlbumVal) {
+            const found = getAlbums().find((a) => a.id === rawAlbumVal);
+            if (found) {
+              targetAlbumId = found.id;
+              targetAlbumName = found.name;
+            }
+          }
+        } catch (err) {
+          setFormLocked(false);
+          syncUploadQueueUi();
+          setInlineError(err instanceof Error ? err.message : '创建照片集失败');
+          return;
         }
-        store.setPhotos(sortPhotosList([createdPhoto, ...getPhotos()]));
-        showUpload = false;
-        notice = targetAlbumName
-          ? `📸 照片已上传至照片集「${targetAlbumName}」`
-          : '📸 照片已上传至总目录';
-        opts.onCelebrate?.();
-        render();
-      } catch (err) {
-        errorMsg = err instanceof Error ? err.message : '照片上传失败';
-        render();
-      }
-    });
+
+        const queue = pendingUploads.map((item) => ({ ...item, error: undefined }));
+        const total = queue.length;
+        let finished = 0;
+        let nextIndex = 0;
+        const succeededPhotos: PhotoItem[] = [];
+        const failedItems: PendingUploadItem[] = [];
+
+        const updateProgress = (currentName?: string) => {
+          const pct = total > 0 ? Math.round((finished / total) * 100) : 0;
+          if (progressWrap) progressWrap.hidden = false;
+          if (progressText) {
+            progressText.textContent =
+              finished >= total
+                ? `已完成 ${total} / ${total} 张`
+                : `正在上传 ${finished} / ${total} 张${currentName ? `（${currentName}）` : ''}…`;
+          }
+          if (progressPct) progressPct.textContent = `${pct}%`;
+          if (progressFill) progressFill.style.width = `${pct}%`;
+          if (submitBtn) submitBtn.textContent = `上传中 (${finished}/${total})…`;
+        };
+
+        updateProgress(queue[0]?.file.name);
+
+        const uploadOne = async (item: PendingUploadItem, idx: number): Promise<void> => {
+          if (isDemoMode()) {
+            succeededPhotos.push({
+              id: `demo-photo-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              url: URL.createObjectURL(item.file),
+              caption,
+              takenAt,
+              location,
+              albumId: targetAlbumId,
+              album: targetAlbumName,
+              createdAt: new Date().toISOString(),
+            });
+            return;
+          }
+
+          const uploaded = await uploadPhotoFile(item.file, 'gallery');
+          try {
+            const createdPhoto = await dataProvider.createPhoto({
+              url: uploaded.publicUrl,
+              storagePath: uploaded.storagePath,
+              caption,
+              takenAt,
+              location,
+              albumId: targetAlbumId,
+              album: targetAlbumName,
+            });
+            succeededPhotos.push(createdPhoto);
+          } catch (dbErr) {
+            await deletePhotoFile(uploaded.storagePath).catch(() => {});
+            throw dbErr;
+          }
+        };
+
+        const workerCount = Math.min(UPLOAD_CONCURRENCY, total);
+        await Promise.all(
+          Array.from({ length: workerCount }, async () => {
+            while (true) {
+              const curIdx = nextIndex;
+              nextIndex += 1;
+              if (curIdx >= total) break;
+              const item = queue[curIdx]!;
+              updateProgress(item.file.name);
+              try {
+                await uploadOne(item, curIdx);
+              } catch (err) {
+                failedItems.push({
+                  ...item,
+                  error: err instanceof Error ? err.message : '上传失败',
+                });
+              } finally {
+                finished += 1;
+                updateProgress();
+              }
+            }
+          })
+        );
+
+        isUploading = false;
+
+        if (succeededPhotos.length > 0) {
+          store.setPhotos(sortPhotosList([...succeededPhotos, ...getPhotos()]));
+        }
+
+        if (failedItems.length === 0) {
+          pendingUploads = [];
+          uploadRetryDraft = null;
+          showUpload = false;
+          errorMsg = '';
+          const destText = targetAlbumName ? `照片集「${targetAlbumName}」` : '总目录';
+          notice =
+            succeededPhotos.length === 1
+              ? `📸 照片已上传至${destText}`
+              : `📸 已成功上传 ${succeededPhotos.length} 张照片至${destText}`;
+          opts.onCelebrate?.();
+          render();
+        } else {
+          pendingUploads = failedItems;
+          uploadRetryDraft = {
+            albumId: targetAlbumId,
+            takenAt,
+            caption,
+            location,
+          };
+          showUpload = true;
+          notice =
+            succeededPhotos.length > 0
+              ? `📸 已成功上传 ${succeededPhotos.length} 张照片，以下 ${failedItems.length} 张失败（已保留在列表，可直接重试）`
+              : '';
+          const summary = failedItems
+            .slice(0, 3)
+            .map((item) => `${item.file.name}（${item.error ?? '上传失败'}）`)
+            .join('；');
+          errorMsg = `${failedItems.length} 张照片上传失败：${summary}${failedItems.length > 3 ? ` 等 ${failedItems.length} 项` : ''}`;
+          render();
+        }
+      });
+    }
 
     // Batch actions
     host.querySelector('[data-batch-exit]')?.addEventListener('click', () => {

@@ -4,6 +4,8 @@ import type { Database, Json } from '@/types/database';
 import type { CharacterAppearance, CharacterProfile, CharacterSlot, ChatMessage, CoupleMember } from '@/types/love';
 
 export const PHOTO_BUCKET = 'love-photos';
+export const MAX_PHOTO_FILE_SIZE_MB = 50;
+export const MAX_PHOTO_FILE_SIZE_BYTES = MAX_PHOTO_FILE_SIZE_MB * 1024 * 1024;
 
 export type TypedSupabaseClient = SupabaseClient<Database>;
 
@@ -169,8 +171,13 @@ export async function uploadPhotoFile(
   file: File,
   folder = 'uploads'
 ): Promise<{ storagePath: string; publicUrl: string }> {
+  if (file.size > MAX_PHOTO_FILE_SIZE_BYTES) {
+    throw new Error(`图片「${file.name}」体积超过 ${MAX_PHOTO_FILE_SIZE_MB}MB 限制`);
+  }
+
   const client = getSupabaseClient();
-  const ext = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : 'jpg';
+  const rawExt = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : '';
+  const ext = rawExt && /^[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : 'jpg';
   const storagePath = `${folder}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
 
   const { error } = await client.storage.from(PHOTO_BUCKET).upload(storagePath, file, {

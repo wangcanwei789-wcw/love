@@ -5,6 +5,7 @@
  */
 import { resolvePhotoAlbumId, resolvePhotoAlbumName } from '@/lib/gallery-view';
 import { formatValleyDate } from '@/lib/love-time';
+import { MAX_PHOTO_FILE_SIZE_BYTES, MAX_PHOTO_FILE_SIZE_MB } from '@/lib/supabase';
 import { esc, icon } from '@/lib/ui';
 import type { PhotoAlbum, PhotoItem } from '@/types/love';
 
@@ -34,6 +35,7 @@ export function mountTimelineCoverPicker(opts: CoverPickerOptions): CoverPickerH
   let albums = opts.albums;
   let loading = false;
   let loadErr = '';
+  let uploadErr = '';
 
   let tab: 'gallery' | 'upload' = 'gallery';
   let filterKey = 'ALL'; // 'ALL' | 'ROOT' | albumId
@@ -147,8 +149,9 @@ export function mountTimelineCoverPicker(opts: CoverPickerOptions): CoverPickerH
       }
     } else {
       bodyHtml = `<div class="cp-upload">
+        ${uploadErr ? `<div class="sv-auth-err">${esc(uploadErr)}</div>` : ''}
         <input type="file" accept="image/*" data-cp-file />
-        <p class="cp-upload__hint">支持 JPG / PNG / WebP / GIF，单张 ≤10MB。</p>
+        <p class="cp-upload__hint">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤${MAX_PHOTO_FILE_SIZE_MB}MB。</p>
       </div>`;
     }
 
@@ -175,6 +178,7 @@ export function mountTimelineCoverPicker(opts: CoverPickerOptions): CoverPickerH
     host.querySelector('[data-cp-clear]')?.addEventListener('click', () => {
       selectedGalleryUrl = undefined;
       selectedFile = null;
+      uploadErr = '';
       revokePreview();
       render();
     });
@@ -204,11 +208,16 @@ export function mountTimelineCoverPicker(opts: CoverPickerOptions): CoverPickerH
     fileInput?.addEventListener('change', () => {
       const f = fileInput.files?.[0] ?? null;
       revokePreview();
-      if (f && f.size > 0) {
+      if (f && f.size > MAX_PHOTO_FILE_SIZE_BYTES) {
+        selectedFile = null;
+        uploadErr = `单张图片请小于 ${MAX_PHOTO_FILE_SIZE_MB}MB`;
+      } else if (f && f.size > 0) {
+        uploadErr = '';
         selectedFile = f;
         selectedGalleryUrl = undefined;
         previewObjectUrl = URL.createObjectURL(f);
       } else {
+        uploadErr = '';
         selectedFile = null;
       }
       render();
