@@ -13,6 +13,23 @@ export function esc(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * 规范化多行文本：统一换行符为 `\n`，完整保留换行、空行、行首缩进与连续空格；
+ * 仅当整段内容全为空白字符时返回 null。
+ */
+export function normalizeMultilineText(value: unknown): string | null {
+  const text = String(value ?? '').replace(/\r\n?/g, '\n');
+  return text.trim().length > 0 ? text : null;
+}
+
+/** 解析空格或中英文逗号分隔的标签输入 */
+export function parseTagsInput(raw: string): string[] {
+  return raw
+    .split(/[,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /** 纯文本转段落（保留换行） */
 export function paragraphs(text: string): string {
   return text

@@ -57,7 +57,16 @@ import {
   type Milestone,
 } from '@/lib/love-time';
 import { uploadPhotoFile } from '@/lib/supabase';
-import { emptyState, esc, icon, openModal, paragraphs, showSourceNotice } from '@/lib/ui';
+import {
+  emptyState,
+  esc,
+  icon,
+  normalizeMultilineText,
+  openModal,
+  paragraphs,
+  parseTagsInput,
+  showSourceNotice,
+} from '@/lib/ui';
 import { dataProvider } from '@/services';
 import type {
   Anniversary,
@@ -104,10 +113,7 @@ function todayIso(): string {
 }
 
 function parseTags(raw: string): string[] {
-  return raw
-    .split(/[,，\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return parseTagsInput(raw);
 }
 
 function sortTimeline(list: TimelineEvent[]): TimelineEvent[] {
@@ -884,11 +890,12 @@ function openHomePanel(data: FarmDataCache, hooks: PanelHooks, opts: { openCusto
 }
 
 /* ==========================================================================
-   2. 爷爷的神龛 · 时间线（支持登录后新增/删除 + 从相册选取封面）
+   2. 爷爷的神龛 · 时间线（支持登录后新增/编辑/删除 + 从相册选取封面）
    ========================================================================== */
 
 function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
   let showForm = false;
+  let editingEventId: string | null = null;
   let editingCoverEventId: string | null = null;
   let notice = '';
   let errorMsg = '';
@@ -911,6 +918,147 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
 
     const host = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
     const st = getAuthState();
+
+    // 正在编辑已有时间线瞬间（完整字段 + 封面）
+    if (st.canEdit && editingEventId) {
+      const targetEv = data.timeline.find((x) => x.id === editingEventId);
+      if (!targetEv) {
+        editingEventId = null;
+      } else {
+        host.innerHTML = `<div class="mp-head">
+            <button class="sv-btn" type="button" data-tl-edit-back>‹ 返回时间线</button>
+            <div class="mp-head__title">${icon('sign', 2)}<h2>编辑「${esc(targetEv.title)}」</h2></div>
+          </div>
+          <form class="sv-form" data-tl-edit-form>
+            <div class="sv-auth-err" data-tl-edit-err hidden></div>
+            ${isDemoMode() ? `<p class="sv-auth-hint">当前处于示例预览模式，修改仅在本次预览生效，不会写入真实数据库。</p>` : ''}
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>瞬间标题 *</span>
+                <input type="text" name="title" required value="${esc(targetEv.title)}" placeholder="例如：一起去看海边日落" />
+              </label>
+              <label class="sv-field">
+                <span>日期 *</span>
+                <input type="date" name="date" required value="${esc(targetEv.date)}" />
+              </label>
+            </div>
+            <div class="sv-field-row">
+              <label class="sv-field">
+                <span>地点</span>
+                <input type="text" name="location" value="${esc(targetEv.location ?? '')}" placeholder="例如：鹈鹕镇海滩" />
+              </label>
+              <label class="sv-field">
+                <span>标签（空格或逗号分隔）</span>
+                <input type="text" name="tags" value="${esc((targetEv.tags ?? []).join(' '))}" placeholder="约会 旅行 纪念" />
+              </label>
+            </div>
+            <div class="sv-field">
+              <span>封面图片（可选 · 支持从相册选取已上传照片、本地上传或清除）</span>
+              <div data-tl-edit-cover-picker></div>
+            </div>
+            <label class="sv-field">
+              <span>记录内容（保留换行与空格）</span>
+              <textarea name="summary" rows="5" placeholder="写下那天发生的小故事…"></textarea>
+            </label>
+            <div class="sv-auth-actions">
+              <button class="sv-btn" type="button" data-tl-edit-back>取消</button>
+              <button class="sv-btn sv-btn--primary" type="submit" data-tl-edit-save>保存修改</button>
+            </div>
+          </form>`;
+
+        const editForm = host.querySelector<HTMLFormElement>('[data-tl-edit-form]')!;
+        const editErrEl = host.querySelector<HTMLElement>('[data-tl-edit-err]')!;
+        const summaryEl = editForm.querySelector<HTMLTextAreaElement>('textarea[name="summary"]');
+        if (summaryEl) summaryEl.value = targetEv.summary ?? '';
+
+        const pickerHost = host.querySelector<HTMLElement>('[data-tl-edit-cover-picker]')!;
+        activeCoverPicker = mountTimelineCoverPicker({
+          host: pickerHost,
+          photos: data.photos,
+          albums: data.photoAlbums,
+          initialUrl: targetEv.coverUrl,
+        });
+
+        host.querySelectorAll('[data-tl-edit-back]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            editingEventId = null;
+            errorMsg = '';
+            render();
+          });
+        });
+
+        editForm.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(editForm);
+          const title = String(fd.get('title') ?? '').trim();
+          const date = String(fd.get('date') ?? '').trim();
+          const location = String(fd.get('location') ?? '').trim() || null;
+          const summary = normalizeMultilineText(fd.get('summary'));
+          const tags = parseTags(String(fd.get('tags') ?? ''));
+
+          if (!title || !date) {
+            editErrEl.textContent = '请填写瞬间标题和日期';
+            editErrEl.hidden = false;
+            return;
+          }
+
+          const submitBtn = editForm.querySelector<HTMLButtonElement>('[data-tl-edit-save]');
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '保存中…';
+          }
+          editErrEl.hidden = true;
+
+          try {
+            const sel = activeCoverPicker?.getSelection();
+            let nextCoverUrl: string | null = null;
+            if (sel?.mode === 'gallery' && sel.galleryUrl) {
+              nextCoverUrl = sel.galleryUrl;
+            } else if (sel?.mode === 'upload' && sel.file && sel.file.size > 0) {
+              nextCoverUrl = isDemoMode()
+                ? URL.createObjectURL(sel.file)
+                : (await uploadPhotoFile(sel.file, 'timeline')).publicUrl;
+            }
+
+            let updated: TimelineEvent;
+            if (isDemoMode()) {
+              updated = {
+                ...targetEv,
+                title,
+                date,
+                location: location ?? undefined,
+                summary: summary ?? undefined,
+                tags: tags.length ? tags : undefined,
+                coverUrl: nextCoverUrl ?? undefined,
+                updatedAt: new Date().toISOString(),
+              };
+            } else {
+              updated = await dataProvider.updateTimelineEvent(targetEv.id, {
+                title,
+                date,
+                location,
+                summary,
+                tags,
+                coverUrl: nextCoverUrl,
+              });
+            }
+            data.timeline = sortTimeline(data.timeline.map((x) => (x.id === targetEv.id ? updated : x)));
+            editingEventId = null;
+            notice = `✏️ 已更新瞬间「${updated.title}」`;
+            hooks.onCelebrate();
+            render();
+          } catch (err) {
+            editErrEl.textContent = err instanceof Error ? err.message : '保存修改失败';
+            editErrEl.hidden = false;
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = '保存修改';
+            }
+          }
+        });
+        return;
+      }
+    }
 
     // 正在为已有时间线瞬间选择/更换封面
     if (st.canEdit && editingCoverEventId) {
@@ -1021,8 +1169,8 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
               <div data-tl-create-cover-picker></div>
             </div>
             <label class="sv-field">
-              <span>记录内容</span>
-              <textarea name="summary" placeholder="写下那天发生的小故事…"></textarea>
+              <span>记录内容（保留换行与空格）</span>
+              <textarea name="summary" rows="5" placeholder="写下那天发生的小故事…"></textarea>
             </label>
             <div class="sv-auth-actions">
               <button class="sv-btn" type="button" data-tl-cancel>取消</button>
@@ -1049,6 +1197,7 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
                   ${
                     st.canEdit
                       ? `<span class="mp-tl-card__ops">
+                          <button class="sv-btn sv-btn--sm" type="button" data-tl-edit="${esc(e.id)}">编辑</button>
                           <button class="sv-btn sv-btn--sm" type="button" data-tl-edit-cover="${esc(e.id)}">${e.coverUrl ? '换封面' : '选封面'}</button>
                           <button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-tl-del="${esc(e.id)}">删除</button>
                         </span>`
@@ -1108,7 +1257,7 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
       const title = String(fd.get('title') ?? '').trim();
       const date = String(fd.get('date') ?? '').trim();
       const location = String(fd.get('location') ?? '').trim() || undefined;
-      const summary = String(fd.get('summary') ?? '').trim() || undefined;
+      const summary = normalizeMultilineText(fd.get('summary')) ?? undefined;
       const tags = parseTags(String(fd.get('tags') ?? ''));
       if (!title || !date) return;
 
@@ -1166,11 +1315,26 @@ function openTimelinePanel(data: FarmDataCache, hooks: PanelHooks) {
       }
     });
 
+    host.querySelectorAll<HTMLButtonElement>('[data-tl-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        showForm = false;
+        editingCoverEventId = null;
+        editingEventId = btn.dataset.tlEdit ?? null;
+        notice = '';
+        errorMsg = '';
+        host.scrollTop = 0;
+        render();
+      });
+    });
+
     host.querySelectorAll<HTMLButtonElement>('[data-tl-edit-cover]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        showForm = false;
+        editingEventId = null;
         editingCoverEventId = btn.dataset.tlEditCover ?? null;
         notice = '';
         errorMsg = '';
+        host.scrollTop = 0;
         render();
       });
     });

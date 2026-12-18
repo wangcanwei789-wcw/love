@@ -18,7 +18,16 @@ import Icon from '@/components/Icon.astro';
   import { SEASON_ICON } from '@/lib/icons';
   import { formatValleyDate, parseDate, seasonOf } from '@/lib/love-time';
   import { uploadPhotoFile } from '@/lib/supabase';
-  import { emptyState, errorState, esc, icon, openModal, showSourceNotice } from '@/lib/ui';
+  import {
+    emptyState,
+    errorState,
+    esc,
+    icon,
+    normalizeMultilineText,
+    openModal,
+    parseTagsInput,
+    showSourceNotice,
+  } from '@/lib/ui';
   import { dataProvider } from '@/services';
   import type { PhotoAlbum, PhotoItem, TimelineEvent } from '@/types/love';
 
@@ -37,6 +46,144 @@ import Icon from '@/components/Icon.astro';
       albums: aRes.source === 'error' ? [] : sortAlbumsList(aRes.items),
     };
     return cachedGallery;
+  }
+
+  function openEditEventModal(evItem: TimelineEvent) {
+    const dialog = openModal('', { wide: true });
+    const body = dialog.querySelector<HTMLElement>('.sv-modal__body')!;
+    let picker: CoverPickerHandle | null = null;
+
+    dialog.addEventListener(
+      'close',
+      () => {
+        picker?.destroy();
+        picker = null;
+      },
+      { once: true }
+    );
+
+    body.innerHTML = `<div class="mp-head">
+        <div class="mp-head__title">${icon('sign', 2)}<h2>编辑时间线瞬间</h2></div>
+      </div>
+      <form class="sv-form" data-tl-edit-form>
+        <div class="sv-auth-err" data-tl-edit-err hidden></div>
+        ${isDemoMode() ? `<p class="sv-auth-hint">当前处于示例预览模式，修改仅在当前页面生效，不会写入真实数据库。</p>` : ''}
+        <div class="sv-field-row">
+          <label class="sv-field">
+            <span>瞬间标题 *</span>
+            <input type="text" name="title" required value="${esc(evItem.title)}" placeholder="例如：一起去看海边日落" />
+          </label>
+          <label class="sv-field">
+            <span>日期 *</span>
+            <input type="date" name="date" required value="${esc(evItem.date)}" />
+          </label>
+        </div>
+        <div class="sv-field-row">
+          <label class="sv-field">
+            <span>地点</span>
+            <input type="text" name="location" value="${esc(evItem.location ?? '')}" placeholder="例如：鹈鹕镇海滩" />
+          </label>
+          <label class="sv-field">
+            <span>标签（空格或逗号分隔）</span>
+            <input type="text" name="tags" value="${esc((evItem.tags ?? []).join(' '))}" placeholder="约会 旅行 纪念" />
+          </label>
+        </div>
+        <div class="sv-field">
+          <span>封面图片（可选 · 可从相册选取、本地上传或清除）</span>
+          <div data-tl-edit-cover-host></div>
+        </div>
+        <label class="sv-field">
+          <span>记录内容（保留换行与空格）</span>
+          <textarea name="summary" rows="5" placeholder="写下那天发生的小故事…"></textarea>
+        </label>
+        <div class="sv-auth-actions">
+          <button class="sv-btn" type="button" data-tl-edit-cancel>取消</button>
+          <button class="sv-btn sv-btn--primary" type="submit" data-tl-edit-save>保存修改</button>
+        </div>
+      </form>`;
+
+    const form = body.querySelector<HTMLFormElement>('[data-tl-edit-form]')!;
+    const errEl = body.querySelector<HTMLElement>('[data-tl-edit-err]')!;
+    const summaryEl = form.querySelector<HTMLTextAreaElement>('textarea[name="summary"]');
+    if (summaryEl) summaryEl.value = evItem.summary ?? '';
+
+    const pickerHost = body.querySelector<HTMLElement>('[data-tl-edit-cover-host]')!;
+    picker = mountTimelineCoverPicker({
+      host: pickerHost,
+      photos: cachedGallery?.photos ?? [],
+      albums: cachedGallery?.albums ?? [],
+      initialUrl: evItem.coverUrl,
+      loadGallery: ensureGallery,
+    });
+
+    body.querySelector('[data-tl-edit-cancel]')?.addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(form);
+      const title = String(fd.get('title') ?? '').trim();
+      const date = String(fd.get('date') ?? '').trim();
+      const location = String(fd.get('location') ?? '').trim() || null;
+      const summary = normalizeMultilineText(fd.get('summary'));
+      const tags = parseTagsInput(String(fd.get('tags') ?? ''));
+
+      if (!title || !date) {
+        errEl.textContent = '请填写瞬间标题和日期';
+        errEl.hidden = false;
+        return;
+      }
+
+      const submitBtn = form.querySelector<HTMLButtonElement>('[data-tl-edit-save]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '保存中…';
+      }
+      errEl.hidden = true;
+
+      try {
+        const sel = picker?.getSelection();
+        let nextCoverUrl: string | null = null;
+        if (sel?.mode === 'gallery' && sel.galleryUrl) {
+          nextCoverUrl = sel.galleryUrl;
+        } else if (sel?.mode === 'upload' && sel.file && sel.file.size > 0) {
+          nextCoverUrl = isDemoMode()
+            ? URL.createObjectURL(sel.file)
+            : (await uploadPhotoFile(sel.file, 'timeline')).publicUrl;
+        }
+
+        if (isDemoMode()) {
+          const updated: TimelineEvent = {
+            ...evItem,
+            title,
+            date,
+            location: location ?? undefined,
+            summary: summary ?? undefined,
+            tags: tags.length ? tags : undefined,
+            coverUrl: nextCoverUrl ?? undefined,
+            updatedAt: new Date().toISOString(),
+          };
+          eventsList = eventsList.map((x) => (x.id === evItem.id ? updated : x));
+        } else {
+          const updated = await dataProvider.updateTimelineEvent(evItem.id, {
+            title,
+            date,
+            location,
+            summary,
+            tags,
+            coverUrl: nextCoverUrl,
+          });
+          eventsList = eventsList.map((x) => (x.id === evItem.id ? updated : x));
+        }
+        dialog.close();
+        drawTimeline();
+      } catch (err) {
+        errEl.textContent = err instanceof Error ? err.message : '保存修改失败，请重试';
+        errEl.hidden = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '保存修改';
+        }
+      }
+    });
   }
 
   function openEditCoverModal(evItem: TimelineEvent) {
@@ -124,6 +271,7 @@ import Icon from '@/components/Icon.astro';
           ${
             canEdit
               ? `<div class="tl__ops">
+                  <button class="sv-btn sv-btn--sm" type="button" data-tl-edit="${esc(e.id)}">编辑</button>
                   <button class="sv-btn sv-btn--sm" type="button" data-tl-edit-cover="${esc(e.id)}">${e.coverUrl ? '换封面' : '选封面'}</button>
                   <button class="sv-btn sv-btn--danger sv-delete-btn" type="button" data-tl-del="${esc(e.id)}">删除</button>
                 </div>`
@@ -164,6 +312,13 @@ import Icon from '@/components/Icon.astro';
     }
     html += `<div class="tl__end">${icon('heart', 3)}<span>故事从这里开始</span></div>`;
     host.innerHTML = html;
+
+    host.querySelectorAll<HTMLButtonElement>('[data-tl-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = eventsList.find((x) => x.id === btn.dataset.tlEdit);
+        if (target) openEditEventModal(target);
+      });
+    });
 
     host.querySelectorAll<HTMLButtonElement>('[data-tl-edit-cover]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -279,6 +434,7 @@ import Icon from '@/components/Icon.astro';
 
   .tl__card {
     grid-row: 1;
+    min-width: 0;
   }
 
   .tl__card-head {
@@ -291,6 +447,7 @@ import Icon from '@/components/Icon.astro';
 
   .tl__ops {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
@@ -349,10 +506,17 @@ import Icon from '@/components/Icon.astro';
     font-size: 22px;
     font-weight: normal;
     line-height: 1.3;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
   }
 
   .tl__summary {
     margin: 0 0 10px;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    tab-size: 4;
   }
 
   .tl__card .chips {

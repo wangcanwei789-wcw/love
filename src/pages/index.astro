@@ -1438,15 +1438,26 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     color: var(--ink-soft);
   }
 
+  .mp-tl-card__body {
+    min-width: 0;
+  }
+
   .mp-tl-card__body h3 {
     margin: 2px 0 6px;
     font-size: 19px;
     font-weight: normal;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
   }
 
   .mp-tl-card__body p {
     margin: 0 0 8px;
     font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    tab-size: 4;
   }
 
   .mp-tl-card__cover {

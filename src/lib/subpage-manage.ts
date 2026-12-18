@@ -9,19 +9,12 @@ import { mountTimelineCoverPicker, type CoverPickerHandle } from '@/lib/cover-pi
 import { isDemoMode, loadPhotoAlbums, loadPhotos } from '@/lib/data';
 import { sortAlbumsList, sortPhotosList } from '@/lib/gallery-view';
 import { uploadPhotoFile } from '@/lib/supabase';
-import { esc, icon, openModal } from '@/lib/ui';
+import { esc, icon, normalizeMultilineText, openModal, parseTagsInput } from '@/lib/ui';
 import { dataProvider } from '@/services';
 
 function todayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function parseTags(raw: string): string[] {
-  return raw
-    .split(/[,，\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 const LABELS: Partial<Record<NavKey, { btn: string; title: string }>> = {
@@ -68,7 +61,7 @@ function openQuickCreateModal(kind: NavKey) {
           <span>封面图片（可选 · 可从相册选取或本地上传）</span>
           <div data-quick-cover-picker></div>
         </div>
-        <label class="sv-field"><span>记录内容</span><textarea name="summary"></textarea></label>`;
+        <label class="sv-field"><span>记录内容（保留换行与空格）</span><textarea name="summary" rows="5"></textarea></label>`;
     } else if (kind === 'diary') {
       fields = `
         <div class="sv-field-row">
@@ -161,8 +154,8 @@ function openQuickCreateModal(kind: NavKey) {
             title: String(fd.get('title') ?? '').trim(),
             date: String(fd.get('date') ?? '').trim(),
             location: String(fd.get('location') ?? '').trim() || undefined,
-            summary: String(fd.get('summary') ?? '').trim() || undefined,
-            tags: parseTags(String(fd.get('tags') ?? '')),
+            summary: normalizeMultilineText(fd.get('summary')) ?? undefined,
+            tags: parseTagsInput(String(fd.get('tags') ?? '')),
             coverUrl,
           });
         } else if (kind === 'diary') {
@@ -172,7 +165,7 @@ function openQuickCreateModal(kind: NavKey) {
             author: String(fd.get('author') ?? '').trim() || defaultAuthor,
             mood: String(fd.get('mood') ?? '').trim() || undefined,
             content: String(fd.get('content') ?? '').trim(),
-            tags: parseTags(String(fd.get('tags') ?? '')),
+            tags: parseTagsInput(String(fd.get('tags') ?? '')),
           });
         } else if (kind === 'anniversaries') {
           await dataProvider.createAnniversary({
