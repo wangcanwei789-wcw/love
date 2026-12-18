@@ -31,6 +31,12 @@ export interface PhotoAlbumUpdate {
   coverUrl?: string | null;
 }
 
+export interface PhotoUpdate {
+  caption?: string | null;
+  takenAt?: string | null;
+  location?: string | null;
+}
+
 export interface DataProvider {
   readonly kind: ProviderKind;
 
@@ -54,6 +60,8 @@ export interface DataProvider {
   // Gallery
   listPhotos(): Promise<PhotoItem[]>;
   createPhoto(input: Omit<PhotoItem, 'id' | 'createdAt'>): Promise<PhotoItem>;
+  updatePhoto(id: RecordId, patch: PhotoUpdate): Promise<PhotoItem>;
+  updatePhotosDate(ids: RecordId[], takenAt: string | null): Promise<PhotoItem[]>;
   movePhotos(ids: RecordId[], albumId: RecordId | null, albumName?: string | null): Promise<PhotoItem[]>;
   deletePhoto(id: RecordId): Promise<void>;
 

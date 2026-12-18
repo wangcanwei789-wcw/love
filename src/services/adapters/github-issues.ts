@@ -2,6 +2,7 @@ import type {
   DataProvider,
   PhotoAlbumInput,
   PhotoAlbumUpdate,
+  PhotoUpdate,
   TimelineEventUpdate,
 } from '@/services/provider';
 import type {
@@ -82,6 +83,14 @@ export class GitHubIssuesProvider implements DataProvider {
 
   async createPhoto(_input: Omit<PhotoItem, 'id' | 'createdAt'>): Promise<PhotoItem> {
     return notImplemented('createPhoto');
+  }
+
+  async updatePhoto(_id: RecordId, _patch: PhotoUpdate): Promise<PhotoItem> {
+    return notImplemented('updatePhoto');
+  }
+
+  async updatePhotosDate(_ids: RecordId[], _takenAt: string | null): Promise<PhotoItem[]> {
+    return notImplemented('updatePhotosDate');
   }
 
   async movePhotos(

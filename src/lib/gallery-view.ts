@@ -54,6 +54,15 @@ function todayIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function normalizeDateInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new Error('请输入有效的日期（YYYY-MM-DD）');
+  }
+  return trimmed;
+}
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -292,6 +301,57 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
     render();
   }
 
+  async function doUpdatePhotosDate(ids: RecordId[], rawDate: string): Promise<boolean> {
+    const uniqueIds = Array.from(new Set(ids));
+    if (!uniqueIds.length) return false;
+    const nextDate = normalizeDateInput(rawDate);
+
+    const toUpdate = uniqueIds.filter((id) => {
+      const p = getPhotos().find((x) => x.id === id);
+      return p && (p.takenAt ?? null) !== nextDate;
+    });
+    if (!toUpdate.length) {
+      notice = nextDate ? `照片拍摄日期已经是 ${formatDate(nextDate)} 啦` : '照片拍摄日期已经为空啦';
+      errorMsg = '';
+      render();
+      return false;
+    }
+
+    if (!isDemoMode()) {
+      const updatedRows = await dataProvider.updatePhotosDate(toUpdate, nextDate);
+      const updatedMap = new Map(updatedRows.map((u) => [u.id, u]));
+      store.setPhotos(
+        sortPhotosList(
+          getPhotos().map((p) =>
+            updatedMap.has(p.id)
+              ? updatedMap.get(p.id)!
+              : toUpdate.includes(p.id)
+                ? { ...p, takenAt: nextDate ?? undefined }
+                : p
+          )
+        )
+      );
+    } else {
+      store.setPhotos(
+        sortPhotosList(
+          getPhotos().map((p) =>
+            toUpdate.includes(p.id) ? { ...p, takenAt: nextDate ?? undefined } : p
+          )
+        )
+      );
+    }
+
+    toUpdate.forEach((id) => selectedIds.delete(id));
+    const dateLabel = nextDate ? formatDate(nextDate) : '未设置';
+    notice =
+      toUpdate.length === 1
+        ? `📅 已将照片拍摄日期修改为 ${dateLabel}`
+        : `📅 已将 ${toUpdate.length} 张照片的拍摄日期修改为 ${dateLabel}`;
+    errorMsg = '';
+    render();
+    return true;
+  }
+
   async function doDeletePhoto(photo: PhotoItem): Promise<boolean> {
     if (!window.confirm(`确定要删除照片「${photo.caption || '未命名瞬间'}」吗？`)) return false;
     if (!isDemoMode()) {
@@ -339,7 +399,14 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           <div class="lb__controls">
             ${
               st.canEdit
-                ? `<label class="gal-lb-move">
+                ? `<div class="gal-lb-date-group">
+                    <label class="gal-lb-move gal-lb-date">
+                      <span>日期</span>
+                      <input class="gal-date-input" type="date" value="${esc(p.takenAt ?? '')}" data-lb-date aria-label="修改拍摄日期" />
+                    </label>
+                    <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-lb-date-save hidden>保存日期</button>
+                  </div>
+                  <label class="gal-lb-move">
                     <span>位置</span>
                     <select class="gal-move-select" data-lb-move aria-label="移动这张照片到">
                       ${buildAlbumOptionsHtml(currentAlbumId)}
@@ -380,6 +447,45 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
         render();
       }
     });
+    const lbDateInput = dialog.querySelector<HTMLInputElement>('[data-lb-date]');
+    const lbDateSaveBtn = dialog.querySelector<HTMLButtonElement>('[data-lb-date-save]');
+    if (lbDateInput && lbDateSaveBtn) {
+      const initialDate = p.takenAt ?? '';
+      const syncDateBtn = () => {
+        lbDateSaveBtn.hidden = lbDateInput.value === initialDate;
+      };
+      const commitDate = async () => {
+        if (lbDateInput.value === initialDate) return;
+        lbDateInput.disabled = true;
+        lbDateSaveBtn.disabled = true;
+        lbDateSaveBtn.textContent = '保存中…';
+        try {
+          await doUpdatePhotosDate([p.id], lbDateInput.value);
+          const refreshed = getVisiblePhotos();
+          const nextIdx = refreshed.findIndex((x) => x.id === p.id);
+          if (nextIdx >= 0) {
+            openPageLightbox(refreshed, nextIdx);
+          } else {
+            dialog.close();
+          }
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '修改拍摄日期失败';
+          dialog.close();
+          render();
+        }
+      };
+      lbDateInput.addEventListener('input', syncDateBtn);
+      lbDateInput.addEventListener('change', syncDateBtn);
+      lbDateInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          void commitDate();
+        }
+      });
+      lbDateSaveBtn.addEventListener('click', () => {
+        void commitDate();
+      });
+    }
     dialog.querySelector<HTMLButtonElement>('[data-lb-del]')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget as HTMLButtonElement;
       btn.disabled = true;
@@ -511,12 +617,21 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
             </div>
             ${
               canEdit
-                ? `<label class="gal-lb-move">
-                    <span>移动到</span>
-                    <select class="gal-move-select" data-lb-move aria-label="移动这张照片到">
-                      ${buildAlbumOptionsHtml(curAlbumId)}
-                    </select>
-                  </label>`
+                ? `<div class="gal-lb-actions">
+                    <div class="gal-lb-date-group">
+                      <label class="gal-lb-move gal-lb-date">
+                        <span>日期</span>
+                        <input class="gal-date-input" type="date" value="${esc(p.takenAt ?? '')}" data-lb-date aria-label="修改拍摄日期" />
+                      </label>
+                      <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-lb-date-save hidden>保存日期</button>
+                    </div>
+                    <label class="gal-lb-move">
+                      <span>移动到</span>
+                      <select class="gal-move-select" data-lb-move aria-label="移动这张照片到">
+                        ${buildAlbumOptionsHtml(curAlbumId)}
+                      </select>
+                    </label>
+                  </div>`
                 : ''
             }
           </div>
@@ -550,6 +665,41 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           render();
         }
       });
+      const panelDateInput = host.querySelector<HTMLInputElement>('[data-lb-date]');
+      const panelDateSaveBtn = host.querySelector<HTMLButtonElement>('[data-lb-date-save]');
+      if (panelDateInput && panelDateSaveBtn) {
+        const initialDate = p.takenAt ?? '';
+        const syncDateBtn = () => {
+          panelDateSaveBtn.hidden = panelDateInput.value === initialDate;
+        };
+        const commitDate = async () => {
+          if (panelDateInput.value === initialDate) return;
+          panelDateInput.disabled = true;
+          panelDateSaveBtn.disabled = true;
+          panelDateSaveBtn.textContent = '保存中…';
+          try {
+            await doUpdatePhotosDate([p.id], panelDateInput.value);
+            const nextVis = getVisiblePhotos();
+            const newIdx = nextVis.findIndex((x) => x.id === p.id);
+            inlineLightboxIdx = newIdx >= 0 ? newIdx : null;
+            render();
+          } catch (err) {
+            errorMsg = err instanceof Error ? err.message : '修改拍摄日期失败';
+            render();
+          }
+        };
+        panelDateInput.addEventListener('input', syncDateBtn);
+        panelDateInput.addEventListener('change', syncDateBtn);
+        panelDateInput.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            void commitDate();
+          }
+        });
+        panelDateSaveBtn.addEventListener('click', () => {
+          void commitDate();
+        });
+      }
       host.querySelector<HTMLButtonElement>('[data-gal-del]')?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
@@ -710,7 +860,7 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           ? `<div class="gal-nav__actions">
               <button class="sv-btn sv-btn--primary" type="button" data-gal-toggle-upload>${showUpload ? '收起上传' : '+ 上传照片'}</button>
               <button class="sv-btn" type="button" data-gal-toggle-album>${showCreateAlbum ? '收起表单' : '+ 新建照片集'}</button>
-              ${allPhotos.length > 0 ? `<button class="sv-btn" type="button" data-gal-toggle-batch aria-pressed="${batchMode}">${batchMode ? '退出批量移动' : '⇄ 批量移动'}</button>` : ''}
+              ${allPhotos.length > 0 ? `<button class="sv-btn" type="button" data-gal-toggle-batch aria-pressed="${batchMode}">${batchMode ? '退出批量管理' : '⇄ 批量管理'}</button>` : ''}
             </div>`
           : ''
       }
@@ -763,7 +913,7 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           </div>`
         : '';
 
-    // Batch move bar
+    // Batch bar (move & date update)
     const visSelectedCount = vis.filter((p) => selectedIds.has(p.id)).length;
     const batchBarHtml =
       canEdit && batchMode
@@ -774,13 +924,21 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
                 ${visSelectedCount === vis.length && vis.length > 0 ? '取消全选当前' : '全选当前页'}
               </button>
             </div>
-            <div class="gal-batch-bar__move">
-              <select class="gal-move-select" data-batch-target aria-label="批量移动目标位置">
-                ${buildAlbumOptionsHtml(null)}
-              </select>
-              <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-batch-apply ${selectedIds.size === 0 ? 'disabled' : ''}>
-                移动到目标位置
-              </button>
+            <div class="gal-batch-bar__ops">
+              <div class="gal-batch-bar__move">
+                <select class="gal-move-select" data-batch-target aria-label="批量移动目标位置">
+                  ${buildAlbumOptionsHtml(null)}
+                </select>
+                <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-batch-apply ${selectedIds.size === 0 ? 'disabled' : ''}>
+                  移动到目标位置
+                </button>
+              </div>
+              <div class="gal-batch-bar__date">
+                <input class="gal-date-input" type="date" value="${esc(todayIso())}" data-batch-date aria-label="批量修改拍摄日期" />
+                <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-batch-date-apply ${selectedIds.size === 0 ? 'disabled' : ''}>
+                  批量改日期
+                </button>
+              </div>
               <button class="sv-btn sv-btn--sm" type="button" data-batch-exit>完成</button>
             </div>
           </div>`
@@ -893,6 +1051,23 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
                         <select class="gal-move-select" data-move-photo="${esc(p.id)}" aria-label="移动照片位置" title="移动到其他照片集或总目录">
                           ${buildAlbumOptionsHtml(curAlbumId)}
                         </select>
+                        <div class="gal-photo-card__date">
+                          <input
+                            class="gal-date-input"
+                            type="date"
+                            value="${esc(p.takenAt ?? '')}"
+                            data-photo-date="${esc(p.id)}"
+                            data-initial-date="${esc(p.takenAt ?? '')}"
+                            aria-label="修改拍摄日期"
+                            title="修改拍摄日期"
+                          />
+                          <button
+                            class="sv-btn sv-btn--primary sv-btn--sm gal-date-save"
+                            type="button"
+                            data-save-photo-date="${esc(p.id)}"
+                            hidden
+                          >保存</button>
+                        </div>
                       </div>`
                     : ''
                 }
@@ -1488,6 +1663,19 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
         render();
       }
     });
+    host.querySelector<HTMLButtonElement>('[data-batch-date-apply]')?.addEventListener('click', async (ev) => {
+      const dateInput = host.querySelector<HTMLInputElement>('[data-batch-date]');
+      const nextDate = dateInput?.value ?? '';
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = '保存中…';
+      try {
+        await doUpdatePhotosDate(Array.from(selectedIds), nextDate);
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : '批量修改日期失败';
+        render();
+      }
+    });
 
     // Photo card interactions: click (lightbox or select), move select, drag start
     host.querySelectorAll<HTMLElement>('[data-photo-idx]').forEach((card) => {
@@ -1524,6 +1712,10 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
 
       if (canEdit && !batchMode) {
         card.addEventListener('dragstart', (e) => {
+          if ((e.target as HTMLElement).closest('[data-no-open]')) {
+            e.preventDefault();
+            return;
+          }
           draggingPhotoId = photoId;
           host.classList.add('is-dragging-photo');
           card.classList.add('is-dragging');
@@ -1554,6 +1746,47 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           errorMsg = err instanceof Error ? err.message : '移动照片失败';
           render();
         }
+      });
+    });
+
+    // Quick per-card date editor
+    host.querySelectorAll<HTMLInputElement>('[data-photo-date]').forEach((input) => {
+      const photoId = input.dataset.photoDate!;
+      const initialDate = input.dataset.initialDate ?? '';
+      const saveBtn = host.querySelector<HTMLButtonElement>(`[data-save-photo-date="${CSS.escape(photoId)}"]`);
+
+      const syncBtn = () => {
+        if (saveBtn) saveBtn.hidden = input.value === initialDate;
+      };
+
+      const commitDate = async () => {
+        if (input.value === initialDate) return;
+        input.disabled = true;
+        if (saveBtn) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = '…';
+        }
+        try {
+          await doUpdatePhotosDate([photoId], input.value);
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '修改拍摄日期失败';
+          render();
+        }
+      };
+
+      input.addEventListener('click', (e) => e.stopPropagation());
+      input.addEventListener('input', syncBtn);
+      input.addEventListener('change', syncBtn);
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          void commitDate();
+        }
+      });
+      saveBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void commitDate();
       });
     });
 

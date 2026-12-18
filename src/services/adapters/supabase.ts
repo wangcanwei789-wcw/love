@@ -4,6 +4,7 @@ import type {
   DataProvider,
   PhotoAlbumInput,
   PhotoAlbumUpdate,
+  PhotoUpdate,
   TimelineEventUpdate,
 } from '@/services/provider';
 import type { Database } from '@/types/database';
@@ -318,6 +319,35 @@ export class SupabaseProvider implements DataProvider {
 
     if (error) throw error;
     return mapPhotoRow(data);
+  }
+
+  async updatePhoto(id: RecordId, patch: PhotoUpdate): Promise<PhotoItem> {
+    const payload: Database['public']['Tables']['photos']['Update'] = {};
+    if (patch.caption !== undefined) payload.caption = patch.caption;
+    if (patch.takenAt !== undefined) payload.taken_at = patch.takenAt;
+    if (patch.location !== undefined) payload.location = patch.location;
+
+    const { data, error } = await this.getClient()
+      .from('photos')
+      .update(payload)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    return mapPhotoRow(data);
+  }
+
+  async updatePhotosDate(ids: RecordId[], takenAt: string | null): Promise<PhotoItem[]> {
+    if (!ids.length) return [];
+    const { data, error } = await this.getClient()
+      .from('photos')
+      .update({ taken_at: takenAt })
+      .in('id', ids)
+      .select('*');
+
+    if (error) throw error;
+    return (data ?? []).map(mapPhotoRow);
   }
 
   async movePhotos(

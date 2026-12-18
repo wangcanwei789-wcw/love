@@ -1772,12 +1772,18 @@ html[data-daytime='dusk'] .footer {
 }
 
 .gal-batch-bar__info,
-.gal-batch-bar__move {
+.gal-batch-bar__ops,
+.gal-batch-bar__move,
+.gal-batch-bar__date {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 14px;
+}
+
+.gal-batch-bar__ops {
+  gap: 8px 12px;
 }
 
 .gal-batch-bar__info b {
@@ -2029,12 +2035,23 @@ html[data-daytime='dusk'] .footer {
 }
 
 .gal-photo-card__move {
+  display: grid;
+  gap: 6px;
   padding-top: 6px;
   border-top: 2px dashed var(--paper-line);
 }
 
-.gal-move-select {
+.gal-photo-card__date {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gal-move-select,
+.gal-date-input {
   width: 100%;
+  min-width: 0;
   padding: 4px 8px;
   font-family: inherit;
   font-size: 12px;
@@ -2044,10 +2061,20 @@ html[data-daytime='dusk'] .footer {
   cursor: pointer;
 }
 
-.gal-move-select:focus {
+.gal-move-select:focus,
+.gal-date-input:focus {
   outline: none;
   border-color: var(--outline);
   background: #fffdf6;
+}
+
+.gal-photo-card__date .gal-date-input {
+  flex: 1 1 auto;
+}
+
+.gal-date-save {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .gal-lb-info-row {
@@ -2056,6 +2083,14 @@ html[data-daytime='dusk'] .footer {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.gal-lb-actions,
+.gal-lb-date-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .gal-lb-move {
@@ -2069,6 +2104,12 @@ html[data-daytime='dusk'] .footer {
 .gal-lb-move .gal-move-select {
   width: auto;
   min-width: 140px;
+}
+
+.gal-lb-date .gal-date-input,
+.gal-batch-bar__date .gal-date-input {
+  width: auto;
+  min-width: 132px;
 }
 
 /* 拖拽放置高亮 */
@@ -2774,9 +2815,18 @@ html[data-daytime='dusk'] .footer {
     gap: 2px 6px;
   }
 
-  .gal-move-select {
+  .gal-move-select,
+  .gal-date-input {
     font-size: 12px;
     padding: 3px 6px;
+  }
+
+  .gal-photo-card__date {
+    flex-wrap: wrap;
+  }
+
+  .gal-date-save {
+    width: 100%;
   }
 
   .cp-preview {

@@ -1632,7 +1632,7 @@ function openGalleryPanel(data: FarmDataCache, hooks: PanelHooks) {
       const actionHtml = canEdit
         ? `<button class="sv-btn sv-btn--primary mp-head__link" type="button" data-gal-toggle-upload>${showUpload ? '收起上传' : '+ 上传照片'}</button>
            <button class="sv-btn mp-head__link" type="button" data-gal-toggle-album>${showCreateAlbum ? '收起表单' : '+ 新建照片集'}</button>
-           ${data.photos.length > 0 ? `<button class="sv-btn mp-head__link" type="button" data-gal-toggle-batch aria-pressed="${batchMode}">${batchMode ? '退出移动' : '⇄ 批量移动'}</button>` : ''}`
+           ${data.photos.length > 0 ? `<button class="sv-btn mp-head__link" type="button" data-gal-toggle-batch aria-pressed="${batchMode}">${batchMode ? '退出批量' : '⇄ 批量管理'}</button>` : ''}`
         : '';
       return panelHeader('玻璃温室 · 农场照片墙', 'frame', { route: '/gallery', actionHtml });
     },
