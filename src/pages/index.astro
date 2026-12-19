@@ -31,7 +31,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
           <h1 class="farm-plaque__name">{farmName}</h1>
           <p class="farm-plaque__couple">
             <span data-couple-p1>{couple.me}</span> <Icon name="heart" scale={1} /> <span data-couple-p2>{couple.you}</span> · <span data-plaque-break>相伴中</span>
-            <span class="sv-online-badge" data-partner-online hidden><span class="sv-online-dot"></span><span data-partner-online-text>TA 在线中</span></span>
+            <span class="sv-online-badge sv-online-badge--offline" data-partner-online><span class="sv-online-dot"></span><span data-partner-online-text>TA 离线中</span></span>
           </p>
         </div>
       </div>
@@ -156,6 +156,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
 <script>
   import { SITE_CONFIG } from '@/config/site';
   import { getAuthState, mountAuthButton, refreshAuth, subscribeAuth } from '@/lib/auth';
+  import { otherSlot } from '@/lib/character-presets';
   import { breakdown } from '@/lib/love-time';
   import { isSoundMuted, playClick, setSoundMuted } from '@/lib/map/audio';
   import { mountSmartFarmMap, type EngineMode } from '@/lib/map/boot';
@@ -307,15 +308,23 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
 
   function syncPartnerOnlineBadge() {
     if (!partnerOnlineEl || !partnerOnlineTextEl) return;
+    const st = getAuthState();
+    const fallbackName =
+      st.status === 'member' && st.member
+        ? st.profiles[otherSlot(st.member.slot)]?.displayName || 'TA'
+        : 'TA';
+
     if (!partnerPresence.online) {
-      partnerOnlineEl.hidden = true;
+      partnerOnlineEl.classList.add('sv-online-badge--offline');
+      partnerOnlineTextEl.textContent = `${fallbackName} 离线中`;
       return;
     }
-    const name = partnerPresence.displayName || 'TA';
+
+    const name = partnerPresence.displayName || fallbackName;
+    partnerOnlineEl.classList.remove('sv-online-badge--offline');
     partnerOnlineTextEl.textContent = partnerPresence.activeLandmark
       ? `${name} 在${partnerPresence.activeLandmark}`
-      : `${name} 正在农场里`;
-    partnerOnlineEl.hidden = false;
+      : `${name} 在线中`;
   }
 
   syncPartnerOnlineBadge();
@@ -463,6 +472,8 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
         });
       }
     }
+
+    syncPartnerOnlineBadge();
   });
 
   const disconnectRealtime = () => {

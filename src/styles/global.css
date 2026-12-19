@@ -1399,6 +1399,16 @@ html[data-daytime='dusk'] .footer {
   display: inline-block;
 }
 
+.sv-online-badge--offline {
+  background: #efe6d5;
+  border-color: #9b886e;
+  color: #6b5842;
+}
+
+.sv-online-badge--offline .sv-online-dot {
+  background: #9c8f7d;
+}
+
 .sv-delete-btn {
   padding: 2px 8px;
   font-size: 12px;
