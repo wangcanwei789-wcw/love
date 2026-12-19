@@ -35,6 +35,8 @@ export interface PhotoUpdate {
   caption?: string | null;
   takenAt?: string | null;
   location?: string | null;
+  albumId?: RecordId | null;
+  album?: string | null;
 }
 
 export interface DataProvider {

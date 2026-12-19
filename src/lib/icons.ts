@@ -441,7 +441,22 @@ const folder: Grid = [
   '.kkkkkkkkkkkk.',
 ];
 
-export const ICONS = {
+export const pencil: Grid = [
+  '........kk..',
+  '.......kppk.',
+  '......kpppk.',
+  '.....ksspk..',
+  '....kyysk...',
+  '...kyyyk....',
+  '..kyyyk.....',
+  '.kyyYk......',
+  '.kcyk.......',
+  '.kck........',
+  '.kk.........',
+  '............',
+];
+
+const ICONS = {
   heart,
   'heart-empty': recolor(heart, { r: 'S', R: 'm', p: 's', w: 's' }),
   house,
@@ -473,6 +488,7 @@ export const ICONS = {
   'arrow-left': mirror(arrowRight),
   close,
   folder,
+  pencil,
 } satisfies Record<string, Grid>;
 
 export type IconName = keyof typeof ICONS;

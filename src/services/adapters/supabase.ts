@@ -326,6 +326,8 @@ export class SupabaseProvider implements DataProvider {
     if (patch.caption !== undefined) payload.caption = patch.caption;
     if (patch.takenAt !== undefined) payload.taken_at = patch.takenAt;
     if (patch.location !== undefined) payload.location = patch.location;
+    if (patch.albumId !== undefined) payload.album_id = patch.albumId;
+    if (patch.album !== undefined) payload.album = patch.album;
 
     const { data, error } = await this.getClient()
       .from('photos')
