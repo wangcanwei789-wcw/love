@@ -9,7 +9,7 @@
  */
 import { getAuthState } from '@/lib/auth';
 import { isDemoMode } from '@/lib/data';
-import { formatDate, formatValleyDate } from '@/lib/love-time';
+import { formatDate, formatValleyFullDate } from '@/lib/love-time';
 import {
   deletePhotoFile,
   getMediaStorageLabel,
@@ -480,10 +480,16 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
             : `<div class="lb__info">
                 <div class="gal-lb-meta-col">
                   <h3 class="lb__caption">${esc(p.caption ?? '未命名瞬间')}</h3>
-                  <div class="meta">
-                    ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatDate(p.takenAt))}</span>` : ''}
-                    ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
-                    <span>${icon('folder', 1)}${esc(currentAlbumName ?? '总目录')}</span>
+                  ${
+                    p.takenAt || p.location
+                      ? `<div class="meta">
+                          ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatValleyFullDate(p.takenAt))}</span>` : ''}
+                          ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
+                        </div>`
+                      : ''
+                  }
+                  <div class="meta gal-photo-card__album-row">
+                    <span class="gal-photo-card__album">${icon('folder', 1)}${esc(currentAlbumName ?? '总目录')}</span>
                   </div>
                 </div>
                 <div class="lb__controls">
@@ -697,10 +703,16 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
               : `<div class="mp-lb__info gal-lb-info-row">
                   <div class="gal-lb-meta-col">
                     <h3>${esc(p.caption ?? '未命名瞬间')}</h3>
-                    <div class="meta">
-                      ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatDate(p.takenAt))}</span>` : ''}
-                      ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
-                      <span>${icon('folder', 1)}${esc(curAlbumName ?? '总目录')}</span>
+                    ${
+                      p.takenAt || p.location
+                        ? `<div class="meta">
+                            ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatValleyFullDate(p.takenAt))}</span>` : ''}
+                            ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
+                          </div>`
+                        : ''
+                    }
+                    <div class="meta gal-photo-card__album-row">
+                      <span class="gal-photo-card__album">${icon('folder', 1)}${esc(curAlbumName ?? '总目录')}</span>
                     </div>
                   </div>
                   ${
@@ -1140,10 +1152,16 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
                               : ''
                           }
                         </div>
-                        <div class="meta">
-                          ${p.takenAt ? `<span>${esc(formatValleyDate(p.takenAt))}</span>` : ''}
+                        ${
+                          p.takenAt || p.location
+                            ? `<div class="meta">
+                                ${p.takenAt ? `<span>${esc(formatValleyFullDate(p.takenAt))}</span>` : ''}
+                                ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
+                              </div>`
+                            : ''
+                        }
+                        <div class="meta gal-photo-card__album-row">
                           <span class="gal-photo-card__album">${icon('folder', 1)}${esc(curAlbumName ?? '总目录')}</span>
-                          ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
                         </div>
                       </div>`
                 }

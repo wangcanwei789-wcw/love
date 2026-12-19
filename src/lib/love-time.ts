@@ -60,6 +60,12 @@ export function formatValleyDate(value: string | Date): string {
   return `${seasonName(seasonOf(d))} · ${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
+/** 带年份的星露谷式日期：春 · 2024年5月20日 */
+export function formatValleyFullDate(value: string | Date): string {
+  const d = typeof value === 'string' ? parseDate(value) : value;
+  return `${seasonName(seasonOf(d))} · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
 /** 拆分为 x 年 y 月 z 天 */
 export function breakdown(startDate: string, now = new Date()) {
   const start = parseDate(startDate);
