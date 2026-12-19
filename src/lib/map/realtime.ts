@@ -140,6 +140,13 @@ export function connectFarmRealtime(hooks: RealtimeSyncHooks): RealtimeSyncContr
         activeLandmark: currentLandmark,
         onlineAt: new Date().toISOString(),
       });
+    } else if (status === 'CLOSED' || status === 'TIMED_OUT' || status === 'CHANNEL_ERROR') {
+      subscribed = false;
+      if (lastPartnerOnline) {
+        lastPartnerOnline = false;
+        hooks.onPartnerPresence({ online: false });
+        hooks.onPartnerPose(null);
+      }
     }
   });
 
@@ -196,7 +203,9 @@ export function connectFarmRealtime(hooks: RealtimeSyncHooks): RealtimeSyncContr
     },
     disconnect() {
       subscribed = false;
+      lastPartnerOnline = false;
       if (channel) {
+        void channel.untrack();
         void client.removeChannel(channel);
         channel = null;
       }

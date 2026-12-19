@@ -318,6 +318,8 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     partnerOnlineEl.hidden = false;
   }
 
+  syncPartnerOnlineBadge();
+
   const panelHooks = {
     onCelebrate: () => engine.burstHearts(),
     onProfileSaved: () => {
@@ -463,9 +465,11 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     }
   });
 
-  window.addEventListener('beforeunload', () => {
+  const disconnectRealtime = () => {
     realtime?.disconnect();
-  });
+  };
+  window.addEventListener('beforeunload', disconnectRealtime);
+  window.addEventListener('pagehide', disconnectRealtime);
 
   function openSdvImportModal() {
     const dialog = openModal('', { wide: false });
