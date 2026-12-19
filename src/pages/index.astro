@@ -38,10 +38,6 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
 
       <div class="hud-tl__tools" data-hud-tools>
         <div class="hud-tl__primary">
-          <button class="sv-btn hud-mini-btn hud-auth-btn" type="button" data-auth-btn title="登录你或 TA 的账号以操控专属角色并记录内容">
-            <Icon name="heart-empty" scale={1} />
-            <span>恋人登录</span>
-          </button>
           <button
             class="sv-btn hud-mini-btn hud-tools-toggle"
             type="button"
@@ -49,11 +45,15 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
             aria-expanded="false"
             aria-controls="hud-tools-drawer"
           >
-            <span data-tools-toggle-label>菜单 ▾</span>
+            <span data-tools-toggle-label>选项 ▾</span>
           </button>
         </div>
 
         <div class="hud-tl__drawer" id="hud-tools-drawer" data-tools-drawer>
+          <button class="sv-btn hud-mini-btn hud-auth-btn" type="button" data-auth-btn title="登录你或 TA 的账号以操控专属角色并记录内容">
+            <Icon name="heart-empty" scale={1} />
+            <span>恋人登录</span>
+          </button>
           <button class="sv-btn hud-mini-btn" type="button" data-cycle-time title="切换白天 / 黄昏 / 夜晚">
             <Icon name="sun" scale={1} />
             <span data-time-label>白天</span>
@@ -212,7 +212,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     syncTimeLabel();
   });
 
-  /* ---------- 移动端工具抽屉折叠 ---------- */
+  /* ---------- 工具选项栏折叠（桌面端与移动端通用） ---------- */
   const hudToolsEl = document.querySelector<HTMLElement>('[data-hud-tools]');
   const toggleToolsBtn = document.querySelector<HTMLButtonElement>('[data-toggle-tools]');
   const toggleToolsLabel = document.querySelector<HTMLElement>('[data-tools-toggle-label]');
@@ -220,7 +220,7 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
     if (!hudToolsEl || !toggleToolsBtn) return;
     hudToolsEl.classList.toggle('is-open', open);
     toggleToolsBtn.setAttribute('aria-expanded', String(open));
-    if (toggleToolsLabel) toggleToolsLabel.textContent = open ? '收起 ▴' : '菜单 ▾';
+    if (toggleToolsLabel) toggleToolsLabel.textContent = open ? '收起 ▴' : '选项 ▾';
   }
   toggleToolsBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -712,18 +712,46 @@ const HOTBAR_SLOTS: { key: string; id?: LandmarkId; action?: 'hearts'; label: st
   }
 
   .hud-tl__tools {
-    display: flex;
+    display: grid;
     gap: 6px;
-    flex-wrap: wrap;
+    position: relative;
+    width: fit-content;
   }
 
-  .hud-tl__primary,
-  .hud-tl__drawer {
-    display: contents;
+  .hud-tl__primary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .hud-tools-toggle {
+    display: inline-flex;
+  }
+
+  .hud-tl__drawer {
     display: none;
+    width: min(280px, calc(100vw - 24px));
+    padding: 8px;
+    background: var(--paper);
+    border: 3px solid var(--wood);
+    border-top-color: var(--wood-hi);
+    border-bottom-color: var(--wood-lo);
+    box-shadow:
+      0 0 0 2px var(--outline),
+      4px 6px 0 2px rgba(35, 16, 4, 0.35);
+  }
+
+  .hud-tl__tools.is-open .hud-tl__drawer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .hud-tl__drawer .hud-mini-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 6px 8px;
+    white-space: nowrap;
   }
 
   .hud-mini-btn {

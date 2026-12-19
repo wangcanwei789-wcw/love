@@ -971,7 +971,6 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
     const quickPillsHtml =
       (viewMode === 'album' || viewMode === 'all') && albums.length > 0
         ? `<div class="gal-quick-bar">
-            <span class="gal-quick-bar__label">${canEdit ? '快捷切换 / 拖入移动：' : '快捷切换：'}</span>
             <button class="sv-btn sv-btn--sm" type="button" data-jump-root data-drop-target="" aria-pressed="false">
               总目录 (${rootCount})
             </button>
