@@ -2041,6 +2041,7 @@ html[data-daytime='dusk'] .footer {
   border-top: 2px dashed var(--paper-line);
 }
 
+.gal-photo-card__name,
 .gal-photo-card__date {
   display: flex;
   align-items: center;
@@ -2049,7 +2050,8 @@ html[data-daytime='dusk'] .footer {
 }
 
 .gal-move-select,
-.gal-date-input {
+.gal-date-input,
+.gal-caption-input {
   width: 100%;
   min-width: 0;
   padding: 4px 8px;
@@ -2058,16 +2060,26 @@ html[data-daytime='dusk'] .footer {
   color: var(--wood-deep);
   background: #fff9ea;
   border: 2px solid var(--wood-lo);
+}
+
+.gal-move-select,
+.gal-date-input {
   cursor: pointer;
 }
 
+.gal-caption-input {
+  cursor: text;
+}
+
 .gal-move-select:focus,
-.gal-date-input:focus {
+.gal-date-input:focus,
+.gal-caption-input:focus {
   outline: none;
   border-color: var(--outline);
   background: #fffdf6;
 }
 
+.gal-photo-card__name .gal-caption-input,
 .gal-photo-card__date .gal-date-input {
   flex: 1 1 auto;
 }
@@ -2075,6 +2087,27 @@ html[data-daytime='dusk'] .footer {
 .gal-date-save {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.gal-lb-meta-col {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.gal-lb-caption-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gal-lb-caption-input {
+  flex: 1 1 180px;
+  max-width: 360px;
+  font-size: 15px;
+  padding: 5px 10px;
 }
 
 .gal-lb-info-row {
@@ -2816,11 +2849,13 @@ html[data-daytime='dusk'] .footer {
   }
 
   .gal-move-select,
-  .gal-date-input {
+  .gal-date-input,
+  .gal-caption-input {
     font-size: 12px;
     padding: 3px 6px;
   }
 
+  .gal-photo-card__name,
   .gal-photo-card__date {
     flex-wrap: wrap;
   }

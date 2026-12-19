@@ -352,6 +352,37 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
     return true;
   }
 
+  async function doUpdatePhotoCaption(id: RecordId, rawCaption: string): Promise<boolean> {
+    const nextCaption = rawCaption.trim() || null;
+    const existing = getPhotos().find((x) => x.id === id);
+    if (!existing) return false;
+    if ((existing.caption ?? null) === nextCaption) {
+      return false;
+    }
+
+    if (!isDemoMode()) {
+      const updated = await dataProvider.updatePhoto(id, { caption: nextCaption });
+      store.setPhotos(
+        sortPhotosList(getPhotos().map((p) => (p.id === id ? updated : p)))
+      );
+    } else {
+      store.setPhotos(
+        sortPhotosList(
+          getPhotos().map((p) =>
+            p.id === id ? { ...p, caption: nextCaption ?? undefined } : p
+          )
+        )
+      );
+    }
+
+    notice = nextCaption
+      ? `✏️ 已将照片名称修改为「${nextCaption}」`
+      : '✏️ 已清除照片名称';
+    errorMsg = '';
+    render();
+    return true;
+  }
+
   async function doDeletePhoto(photo: PhotoItem): Promise<boolean> {
     if (!window.confirm(`确定要删除照片「${photo.caption || '未命名瞬间'}」吗？`)) return false;
     if (!isDemoMode()) {
@@ -388,8 +419,25 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           ${pageLightboxList.length > 1 ? `<button class="sv-btn sv-btn--icon lb__nav lb__nav--next" type="button" data-lb-next aria-label="下一张">${icon('arrow-right', 3)}</button>` : ''}
         </div>
         <div class="lb__info">
-          <div>
-            ${p.caption ? `<h3 class="lb__caption">${esc(p.caption)}</h3>` : ''}
+          <div class="gal-lb-meta-col">
+            ${
+              st.canEdit
+                ? `<div class="gal-lb-caption-edit">
+                    <input
+                      class="gal-caption-input gal-lb-caption-input"
+                      type="text"
+                      maxlength="100"
+                      value="${esc(p.caption ?? '')}"
+                      placeholder="输入照片名称…"
+                      data-lb-caption
+                      aria-label="修改照片名称"
+                    />
+                    <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-lb-caption-save hidden>保存名称</button>
+                  </div>`
+                : p.caption
+                  ? `<h3 class="lb__caption">${esc(p.caption)}</h3>`
+                  : ''
+            }
             <div class="meta">
               ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatDate(p.takenAt))}</span>` : ''}
               ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
@@ -447,6 +495,49 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
         render();
       }
     });
+    const lbCaptionInput = dialog.querySelector<HTMLInputElement>('[data-lb-caption]');
+    const lbCaptionSaveBtn = dialog.querySelector<HTMLButtonElement>('[data-lb-caption-save]');
+    if (lbCaptionInput && lbCaptionSaveBtn) {
+      const initialCaption = (p.caption ?? '').trim();
+      const syncCaptionBtn = () => {
+        lbCaptionSaveBtn.hidden = lbCaptionInput.value.trim() === initialCaption;
+      };
+      const commitCaption = async () => {
+        if (lbCaptionInput.value.trim() === initialCaption) return;
+        lbCaptionInput.disabled = true;
+        lbCaptionSaveBtn.disabled = true;
+        lbCaptionSaveBtn.textContent = '保存中…';
+        try {
+          await doUpdatePhotoCaption(p.id, lbCaptionInput.value);
+          const refreshed = getVisiblePhotos();
+          const nextIdx = refreshed.findIndex((x) => x.id === p.id);
+          if (nextIdx >= 0) {
+            openPageLightbox(refreshed, nextIdx);
+          } else {
+            dialog.close();
+          }
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '修改照片名称失败';
+          dialog.close();
+          render();
+        }
+      };
+      lbCaptionInput.addEventListener('input', syncCaptionBtn);
+      lbCaptionInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          void commitCaption();
+        } else if (ev.key === 'Escape') {
+          ev.stopPropagation();
+          lbCaptionInput.value = p.caption ?? '';
+          syncCaptionBtn();
+          lbCaptionInput.blur();
+        }
+      });
+      lbCaptionSaveBtn.addEventListener('click', () => {
+        void commitCaption();
+      });
+    }
     const lbDateInput = dialog.querySelector<HTMLInputElement>('[data-lb-date]');
     const lbDateSaveBtn = dialog.querySelector<HTMLButtonElement>('[data-lb-date-save]');
     if (lbDateInput && lbDateSaveBtn) {
@@ -506,6 +597,8 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
+    const targetTag = (e.target as HTMLElement | null)?.tagName;
+    if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT') return;
     if (mode === 'panel') {
       if (inlineLightboxIdx === null) return;
       const openDlg = host.closest('dialog[open]');
@@ -607,8 +700,25 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
             ${vis.length > 1 ? `<button class="sv-btn sv-btn--icon" type="button" data-next aria-label="下一张">${icon('arrow-right', 2)}</button>` : ''}
           </div>
           <div class="mp-lb__info gal-lb-info-row">
-            <div>
-              ${p.caption ? `<h3>${esc(p.caption)}</h3>` : ''}
+            <div class="gal-lb-meta-col">
+              ${
+                canEdit
+                  ? `<div class="gal-lb-caption-edit">
+                      <input
+                        class="gal-caption-input gal-lb-caption-input"
+                        type="text"
+                        maxlength="100"
+                        value="${esc(p.caption ?? '')}"
+                        placeholder="输入照片名称…"
+                        data-lb-caption
+                        aria-label="修改照片名称"
+                      />
+                      <button class="sv-btn sv-btn--primary sv-btn--sm" type="button" data-lb-caption-save hidden>保存名称</button>
+                    </div>`
+                  : p.caption
+                    ? `<h3>${esc(p.caption)}</h3>`
+                    : ''
+              }
               <div class="meta">
                 ${p.takenAt ? `<span>${icon('calendar', 1)}${esc(formatDate(p.takenAt))}</span>` : ''}
                 ${p.location ? `<span>${icon('pin', 1)}${esc(p.location)}</span>` : ''}
@@ -665,6 +775,45 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           render();
         }
       });
+      const panelCaptionInput = host.querySelector<HTMLInputElement>('[data-lb-caption]');
+      const panelCaptionSaveBtn = host.querySelector<HTMLButtonElement>('[data-lb-caption-save]');
+      if (panelCaptionInput && panelCaptionSaveBtn) {
+        const initialCaption = (p.caption ?? '').trim();
+        const syncCaptionBtn = () => {
+          panelCaptionSaveBtn.hidden = panelCaptionInput.value.trim() === initialCaption;
+        };
+        const commitCaption = async () => {
+          if (panelCaptionInput.value.trim() === initialCaption) return;
+          panelCaptionInput.disabled = true;
+          panelCaptionSaveBtn.disabled = true;
+          panelCaptionSaveBtn.textContent = '保存中…';
+          try {
+            await doUpdatePhotoCaption(p.id, panelCaptionInput.value);
+            const nextVis = getVisiblePhotos();
+            const newIdx = nextVis.findIndex((x) => x.id === p.id);
+            inlineLightboxIdx = newIdx >= 0 ? newIdx : null;
+            render();
+          } catch (err) {
+            errorMsg = err instanceof Error ? err.message : '修改照片名称失败';
+            render();
+          }
+        };
+        panelCaptionInput.addEventListener('input', syncCaptionBtn);
+        panelCaptionInput.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            void commitCaption();
+          } else if (ev.key === 'Escape') {
+            ev.stopPropagation();
+            panelCaptionInput.value = p.caption ?? '';
+            syncCaptionBtn();
+            panelCaptionInput.blur();
+          }
+        });
+        panelCaptionSaveBtn.addEventListener('click', () => {
+          void commitCaption();
+        });
+      }
       const panelDateInput = host.querySelector<HTMLInputElement>('[data-lb-date]');
       const panelDateSaveBtn = host.querySelector<HTMLButtonElement>('[data-lb-date-save]');
       if (panelDateInput && panelDateSaveBtn) {
@@ -1048,6 +1197,25 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
                 ${
                   canEdit && !batchMode
                     ? `<div class="gal-photo-card__move" data-no-open>
+                        <div class="gal-photo-card__name">
+                          <input
+                            class="gal-caption-input"
+                            type="text"
+                            maxlength="100"
+                            value="${esc(p.caption ?? '')}"
+                            placeholder="输入照片名称…"
+                            data-photo-caption="${esc(p.id)}"
+                            data-initial-caption="${esc(p.caption ?? '')}"
+                            aria-label="修改照片名称"
+                            title="修改照片名称"
+                          />
+                          <button
+                            class="sv-btn sv-btn--primary sv-btn--sm gal-date-save"
+                            type="button"
+                            data-save-photo-caption="${esc(p.id)}"
+                            hidden
+                          >保存</button>
+                        </div>
                         <select class="gal-move-select" data-move-photo="${esc(p.id)}" aria-label="移动照片位置" title="移动到其他照片集或总目录">
                           ${buildAlbumOptionsHtml(curAlbumId)}
                         </select>
@@ -1746,6 +1914,50 @@ export function mountGalleryController(opts: GalleryControllerOptions): {
           errorMsg = err instanceof Error ? err.message : '移动照片失败';
           render();
         }
+      });
+    });
+
+    // Quick per-card caption editor
+    host.querySelectorAll<HTMLInputElement>('[data-photo-caption]').forEach((input) => {
+      const photoId = input.dataset.photoCaption!;
+      const initialCaption = (input.dataset.initialCaption ?? '').trim();
+      const saveBtn = host.querySelector<HTMLButtonElement>(`[data-save-photo-caption="${CSS.escape(photoId)}"]`);
+
+      const syncBtn = () => {
+        if (saveBtn) saveBtn.hidden = input.value.trim() === initialCaption;
+      };
+
+      const commitCaption = async () => {
+        if (input.value.trim() === initialCaption) return;
+        input.disabled = true;
+        if (saveBtn) {
+          saveBtn.disabled = true;
+          saveBtn.textContent = '…';
+        }
+        try {
+          await doUpdatePhotoCaption(photoId, input.value);
+        } catch (err) {
+          errorMsg = err instanceof Error ? err.message : '修改照片名称失败';
+          render();
+        }
+      };
+
+      input.addEventListener('click', (e) => e.stopPropagation());
+      input.addEventListener('input', syncBtn);
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          void commitCaption();
+        } else if (e.key === 'Escape') {
+          input.value = input.dataset.initialCaption ?? '';
+          syncBtn();
+          input.blur();
+        }
+      });
+      saveBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void commitCaption();
       });
     });
 
